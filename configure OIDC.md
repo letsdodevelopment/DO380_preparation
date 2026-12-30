@@ -28,6 +28,7 @@ To provision a VM with this configuration, refer to virt-install --help or man v
 | Network bridge     | `br0`                     |
 
 ```bash
+# provision keycloak VM
 export CDROMLOCATION=/var/lib/libvirt/images/rhel-9.8-x86_64-dvd.iso
 export VMDISKLOCATION=/var/lib/libvirt/images/keycloak.qcow2
 sudo --preserve-env=CDROMLOCATION,VMDISKLOCATION virt-install \
@@ -38,10 +39,8 @@ sudo --preserve-env=CDROMLOCATION,VMDISKLOCATION virt-install \
 ```
 
 #### Decisions
-
 ##### Why I choose host-passthrough?
 Because I have single host i.e. no live migration requirements, QEMU recommends this mode.
-
 ##### Where to store the file?
 You need to know the pool name and then the path of this pool
 
@@ -70,6 +69,7 @@ Available:      1.44 TiB
 </pool>
 ```
 
+### matchpathcon
 When you copy a file e.g. `iso` into `/var/lib/libvirt/images` folder you should check the `SELinux` context and very handy command `matchpathcon`
 
 ```bash
@@ -93,7 +93,7 @@ Now that storage and cd-rom is attached, next important thing is network. Curren
 | `bridge=`  | Connects the VM directly to an existing network bridge on the host. |
 | `network=` | Connects the VM to a named virtual network defined within libvirt.  |
 
-But to confirm this, check e.g. where is worker02 is connected
+But to confirm this, check e.g. where is worker02 is connected.
 
 ```bash
 [ocpuser1@ocpsrv ~]$ sudo virsh list
@@ -135,8 +135,8 @@ But to confirm this, check e.g. where is worker02 is connected
 **XML Validation**
 
 ```bash
-sudo --preserve-env=CDROMLOCATION,VMDISKLOCATION virt-install --name keycloak \
- --memory 4096 --vcpus 2 --cpu host-passthrough \
+sudo --preserve-env=CDROMLOCATION,VMDISKLOCATION virt-install \
+ --name keycloak \--memory 4096 --vcpus 2 --cpu host-passthrough \
  --disk path=$VMDISKLOCATION,format=qcow2,size=30,target.bus=virtio \
  --cdrom $CDROMLOCATION \ --network=br0,model=virtio --dry-run --print-xml
 ```
@@ -185,7 +185,6 @@ lrwxrwxrwx. 1 root root 37 Dec 26 10:31 /etc/alternatives/java -> /usr/lib/jvm/j
 rpm -qf /usr/lib/jvm/java-25-openjdk/bin/java
 java-25-openjdk-headless-25.0.5.1.2-1.1.el9.x86_64
 
-
 ```
 
 Understand java and its path
@@ -196,7 +195,7 @@ Understand java and its path
 | `/etc/alternatives/java`                | System-wide Java selection    |
 | `/usr/lib/jvm/java-25-openjdk/bin/java` | Selected Java executable path |
 
-How to change default java
+Side Topic - How to change default java
 
 ```shell
 [kcadmin@keycloak ~]$ alternatives --display java
@@ -227,6 +226,7 @@ How to change default java
 Before installing keycloak let's check what is in the zip file.
 
 ```bash
+# extract keycloak
 unzip -vl rhbk-26.6.10.zip | head
 Archive:  rhbk-26.6.10.zip
  Length   Method    Size  Cmpr    Date    Time   CRC-32   Name
@@ -245,7 +245,6 @@ Archive:  rhbk-26.6.10.zip
 | ------ | ------------------------------------------------------------- |
 | `-l`   | List archive contents                                         |
 | `-v`   | Display additional information, including compression and CRC |
-
 ### Installation Directory
 The directory will be `/opt` because this is where add-on packages gets normally installed and keycloak will run under `kcsvc` service account. So the user with nologin profile has to be created
 
