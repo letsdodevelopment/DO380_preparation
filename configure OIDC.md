@@ -365,13 +365,10 @@ start-dev is clearly focused for testing and development has more losely focused
 ### Configuring HTTPS for Keycloak
 
 For this we need certificates. How to create `CSR` and sign `CSR` is described in LAB-CA
-
 We will just verify the certificates
 
 ```bash
 openssl verify -verify_hostname keycloak.home.arpa \
  -purpose sslserver \
  -CAfile /tmp/lab-ca.crt /opt/rhbk-26.6.10/conf/keycloak.crt
-```
-
 ```
