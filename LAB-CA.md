@@ -68,7 +68,6 @@ openssl x509 -req -in keycloak.csr -out keycloak.crt -CA lab-ca.crt -days 365 \
 | `dataEncipherment` | Directly encrypting application data using the certificate's public key |
 
 
-
 ## Documentation
-All these extension and its information is found under `man x509v3_config`
+All these extensions and its information is found under `man x509v3_config`
 

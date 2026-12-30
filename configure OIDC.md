@@ -162,3 +162,216 @@ sudo --preserve-env=CDROMLOCATION,VMDISKLOCATION virt-install --name keycloak \
 
 Since we intend to use Cockpit for the RHEL installation, we can prevent `virt-install` from automatically launching its own console viewer using a flag `--noautoconsole` but the use of this flag immediately shutsdown the VM. Here shutdown = `destroy` Hence we must use flag `--wait`
 
+## Configuring RHEL OS
+While installing OS select these two things
+- server
+- Guest agents
+
+register RHEL with redhat using `sudo subscription-manager register`
+
+```bash
+sudo dnf install java-25-openjdk-headless.x86_64
+# check version
+java --version
+openjdk 25.0.5.1 2026-11-17 LTS
+OpenJDK Runtime Environment (Red_Hat-25.0.5.1.2-1) (build 25.0.5.1+2-LTS)
+OpenJDK 64-Bit Server VM (Red_Hat-25.0.5.1.2-1) (build 25.0.5.1+2-LTS, mixed mode, sharing)
+
+ls -l $(which java)
+lrwxrwxrwx. 1 root root 22 Dec 26 10:31 /usr/bin/java -> /etc/alternatives/java
+
+ll /etc/alternatives/java
+lrwxrwxrwx. 1 root root 37 Dec 26 10:31 /etc/alternatives/java -> /usr/lib/jvm/java-25-openjdk/bin/java
+
+# who own this file
+rpm -qf /usr/lib/jvm/java-25-openjdk/bin/java
+java-25-openjdk-headless-25.0.5.1.2-1.1.el9.x86_64
+
+
+```
+Understand java and its path
+| Path                                    | Purpose                       |
+| --------------------------------------- | ----------------------------- |
+| `/usr/bin/java`                         | Command entry point           |
+| `/etc/alternatives/java`                | System-wide Java selection    |
+| `/usr/lib/jvm/java-25-openjdk/bin/java` | Selected Java executable path |
+
+How to change default java
+
+```
+[kcadmin@keycloak ~]$ alternatives --display java
+java - status is auto.
+ link currently points to /usr/lib/jvm/java-25-openjdk/bin/java
+/usr/lib/jvm/java-25-openjdk/bin/java - family java-25-openjdk priority 1
+ follower alt-java: /usr/lib/jvm/java-25-openjdk/bin/alt-java
+ follower jcmd: /usr/lib/jvm/java-25-openjdk/bin/jcmd
+ follower keytool: /usr/lib/jvm/java-25-openjdk/bin/keytool
+ follower rmiregistry: /usr/lib/jvm/java-25-openjdk/bin/rmiregistry
+ follower jre: /usr/lib/jvm/java-25-openjdk
+ follower alt-java.1.gz: /usr/share/man/man1/alt-java-java-25-openjdk.1.gz
+ follower java.1.gz: /usr/share/man/man1/java-java-25-openjdk.1.gz
+ follower jcmd.1.gz: /usr/share/man/man1/jcmd-java-25-openjdk.1.gz
+ follower keytool.1.gz: /usr/share/man/man1/keytool-java-25-openjdk.1.gz
+ follower rmiregistry.1.gz: /usr/share/man/man1/rmiregistry-java-25-openjdk.1.gz
+Current `best' version is /usr/lib/jvm/java-25-openjdk/bin/java.
+``` 
+| Command                           | Purpose                                  |
+| --------------------------------- | ---------------------------------------- |
+| `alternatives --display java`     | Inspect current configuration            |
+| `sudo alternatives --config java` | Interactively select the default version |
+| `sudo alternatives --auto java`   | Restore automatic selection              |
+| `java --version`                  | Validate the active version              |
+
+## Install Keycloak
+
+Before installing keycloak lets check what is in the zip file.
+
+```bash
+[kcadmin@keycloak ~]$ unzip -l rhbk-26.6.10.zip | head
+Archive:  rhbk-26.6.10.zip
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+        0  12-07-2026 21:57   rhbk-26.6.10/
+        0  12-07-2026 21:57   rhbk-26.6.10/conf/
+        0  12-07-2026 21:57   rhbk-26.6.10/themes/
+        0  12-07-2026 21:57   rhbk-26.6.10/bin/
+        0  12-07-2026 21:57   rhbk-26.6.10/bin/client/
+        0  12-07-2026 21:57   rhbk-26.6.10/bin/client/lib/
+        0  12-07-2026 21:57   rhbk-26.6.10/providers/
+[kcadmin@keycloak ~]$ unzip -vl rhbk-26.6.10.zip | head
+Archive:  rhbk-26.6.10.zip
+ Length   Method    Size  Cmpr    Date    Time   CRC-32   Name
+--------  ------  ------- ---- ---------- ----- --------  ----
+       0  Stored        0   0% 12-07-2026 21:57 00000000  rhbk-26.6.10/
+       0  Stored        0   0% 12-07-2026 21:57 00000000  rhbk-26.6.10/conf/
+       0  Stored        0   0% 12-07-2026 21:57 00000000  rhbk-26.6.10/themes/
+       0  Stored        0   0% 12-07-2026 21:57 00000000  rhbk-26.6.10/bin/
+       0  Stored        0   0% 12-07-2026 21:57 00000000  rhbk-26.6.10/bin/client/
+       0  Stored        0   0% 12-07-2026 21:57 00000000  rhbk-26.6.10/bin/client/lib/
+       0  Stored        0   0% 12-07-2026 21:57 00000000  rhbk-26.6.10/providers/                               |
+
+```
+| Option | Purpose                                                       |
+| ------ | ------------------------------------------------------------- |
+| `-l`   | List archive contents                                         |
+| `-v`   | Display additional information, including compression and CRC |
+|        |                                                               |
+
+### Installation Directory
+
+The directory will be `/opt` because this is where add-on packages gets normally installed and keycloak will run `kcsvc`. So the user with nologin profile has to be created
+
+```bash
+useradd -r -s $(which nologin) kcsvc
+# r - creates system account without home directory by default
+# s - shell
+sudo unzip -d rhbk-26.6.10.zip /opt/
+```
+| Component          | Purpose                                                               |
+| ------------------ | --------------------------------------------------------------------- |
+| `-r`               | Creates a system account without creating a home directory by default |
+| `-s`               | Specifies the login shell                                             |
+| `$(which nologin)` | Dynamically resolves the `nologin` executable path                    |
+| `kcsvc`            | Dedicated Keycloak service account                                    |
+
+#### Verification
+
+```bash
+[kcadmin@keycloak ~]$ sudo id kcsvc
+uid=991(kcsvc) gid=991(kcsvc) groups=991(kcsvc)
+```
+| Requirement                | Evidence             | Result |
+| -------------------------- | -------------------- | ------ |
+| Account exists             | `kcsvc`              | ✅      |
+| System account             | UID `991`, GID `991` | ✅      |
+| Interactive login disabled | `/usr/sbin/nologin`  | ✅      |
+| No physical home directory | `/home/kcsvc` absent | ✅      |
+
+Check `kcsvc` account has execute permissions on kc.sh.
+```bash
+sudo -u kcsvc ls -l /opt/rhbk-26.6.10/bin/kc.sh
+-rwxr-xr-x. 1 root root 6956 Dec  7 21:32 /opt/rhbk-26.6.10/bin/kc.sh # others have exec permission
+
+sudo --user=kcsvc /opt/rhbk-26.6.10/bin/kc.sh --version
+Keycloak 26.6.10.redhat-00001
+JVM: 25.0.5.1 (Red Hat, Inc. OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS)
+OS: Linux 5.14.0-741.38.1.el9_9.x86_64 amd64
+
+
+```
+| Component              | Verified result        |
+| ---------------------- | ---------------------- |
+| Keycloak version       | `26.6.10.redhat-00001` |
+| Java runtime           | `25.0.5.1 LTS`         |
+| Java vendor            | Red Hat                |
+| Service account        | `kcsvc`                |
+| Direct execution       | Successful             |
+| Installation ownership | `root:root`            |
+
+#### Directory Permissions
+The directory where all information is stored is under `/opt/rhbk-26.6.10/data` and this is the directory should be owned by `kcsvc`
+Data - directory for the server to store runtime information, such as transaction logs
+
+```Bash
+# shell
+sudo mkdir -pv /opt/rhbk-26.6.10/data/logs
+# mkdir: created directory '/opt/rhbk-26.6.10/data'
+# mkdir: created directory '/opt/rhbk-26.6.10/data/logs'
+
+[kcadmin@keycloak ~]$ sudo chown -vR  kcsvc: /opt/rhbk-26.6.10/data/
+# changed ownership of 'opt/rhbk-26.6.10/data/logs' from root:root to kcsvc:kcsvc
+# changed ownership of 'opt/rhbk-26.6.10/data/' from root:root to kcsvc:kcsvc
+
+[kcadmin@keycloak ~]$ sudo chmod -v 0700 opt/rhbk-26.6.10/data/
+# mode of 'opt/rhbk-26.6.10/data/' changed from 0755 (rwxr-xr-x) to 0700 (rwx------)
+
+[kcadmin@keycloak ~]$ sudo chmod -v 0700 opt/rhbk-26.6.10/data/logs
+# mode of 'opt/rhbk-26.6.10/data/logs' changed from 0755 (rwxr-xr-x) to 0700 (rwx------)
+
+# verify
+export KEYCLOAKIS=/opt/rhbk-26.6.10
+[kcadmin@keycloak ~]$ sudo ls -ld $KEYCLOCKIS/data $KEYCLOCKIS/data/logs
+drwx------. 6 kcsvc kcsvc 63 Dec 27 09:36 /opt/rhbk-26.6.10/data
+drwx------. 2 kcsvc kcsvc  6 Dec 26 13:51 /opt/rhbk-26.6.10/data/logs
+
+# test on logs directory
+sudo --user=kcsvc test -x $KEYCLOCKIS/data/logs && echo $?
+0
+sudo --user=kcsvc test -w $KEYCLOCKIS/data/logs && echo $?
+0
+# test on data directory
+sudo --user=kcsvc test -x $KEYCLOCKIS/data/ && echo $?
+# 0
+sudo --user=kcsvc test -w $KEYCLOCKIS/data/ && echo $?
+# 0
+
+```
+ 
+### keycloak startup modes
+
+It has two start up modes
+- start-dev
+- start
+
+start-dev is clearly focused for testing and development has more losely focused secure runtime. Hence we will use `start` as a starting mode.
+
+| Behaviour                  | `start-dev`             | `start`                |
+| -------------------------- | ----------------------- | ---------------------- |
+| HTTP                       | Enabled                 | Disabled               |
+| Strict hostname resolution | Disabled                | Enabled by default     |
+| HTTPS configuration        | Optional                | Expected by default    |
+| Intended usage             | Development and testing | Production deployments |
+
+### Configuring HTTPS for Keycloak
+
+For this we need certificates. How to create `CSR` and sign `CSR` is described in LAB-CA
+
+We will just verify the certificates
+
+```bash
+openssl verify -verify_hostname keycloak.home.arpa \
+ -purpose sslserver \
+ -CAfile /tmp/lab-ca.crt /opt/rhbk-26.6.10/conf/keycloak.crt
+```
+
+```
