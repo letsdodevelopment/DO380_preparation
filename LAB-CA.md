@@ -44,6 +44,7 @@ openssl x509 -req -in crc-ldap.csr -out crc-ldap.crt -CAkey crc-labca.key \
  -SHA256 -passin file:ca-secret.cred
 ```
 
+#### Step to create keycloak csr and certificate
 ```shell
 # steps for creating certificate
 openssl req -new -newkey rsa:4096 -noenc -out keycloak.csr -keyout keycloak.key -subj "/CN=keycloak.home.arpa"
@@ -51,7 +52,7 @@ openssl req -new -newkey rsa:4096 -noenc -out keycloak.csr -keyout keycloak.key 
 # contents of keycloak.cnf
     # subjectAltName = DNS:keycloak.home.arpa
     # basicConstraints = critical, CA:FALSE
-    # keyUsage = digitalSignature, dataEncipherment
+    # keyUsage = digitalSignature, keyEncipherment
     # extendedKeyUsage = serverAuth
 
 openssl x509 -req -in keycloak.csr -out keycloak.crt -CA lab-ca.crt -days 365 \
@@ -59,6 +60,13 @@ openssl x509 -req -in keycloak.csr -out keycloak.crt -CA lab-ca.crt -days 365 \
  -passin file:lab-ca.secret
 
 ```
+
+| Usage              | Purpose                                                                 |
+| ------------------ | ----------------------------------------------------------------------- |
+| `digitalSignature` | Verifying digital signatures                                            |
+| `keyEncipherment`  | Encrypting cryptographic keys                                           |
+| `dataEncipherment` | Directly encrypting application data using the certificate's public key |
+
 
 
 ## Documentation
