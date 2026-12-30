@@ -44,6 +44,23 @@ openssl x509 -req -in crc-ldap.csr -out crc-ldap.crt -CAkey crc-labca.key \
  -SHA256 -passin file:ca-secret.cred
 ```
 
+```shell
+# steps for creating certificate
+openssl req -new -newkey rsa:4096 -noenc -out keycloak.csr -keyout keycloak.key -subj "/CN=keycloak.home.arpa"
+
+# contents of keycloak.cnf
+    # subjectAltName = DNS:keycloak.home.arpa
+    # basicConstraints = critical, CA:FALSE
+    # keyUsage = digitalSignature, dataEncipherment
+    # extendedKeyUsage = serverAuth
+
+openssl x509 -req -in keycloak.csr -out keycloak.crt -CA lab-ca.crt -days 365 \
+ -CAkey lab-ca.key -CAserial lab-ca.srl -SHA256 -extfile keycloak.cnf \
+ -passin file:lab-ca.secret
+
+```
+
+
 ## Documentation
 All these extension and its information is found under `man x509v3_config`
 
