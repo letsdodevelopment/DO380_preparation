@@ -158,7 +158,6 @@ sudo --preserve-env=CDROMLOCATION,VMDISKLOCATION virt-install --name keycloak \
 | Purpose       | OS installation | Normal operation |
 | Boot order    | CD-ROM → HDD    | HDD              |
 | ISO attached  | Yes             | No               |
-
 Since we intend to use Cockpit for the RHEL installation, we can prevent `virt-install` from automatically launching its own console viewer using a flag `--noautoconsole` but the use of this flag immediately shutsdown the VM. Here shutdown = `destroy` Hence we must use flag `--wait`
 
 ## Configuring RHEL OS
@@ -199,22 +198,22 @@ Understand java and its path
 
 How to change default java
 
-```
+```shell
 [kcadmin@keycloak ~]$ alternatives --display java
-java - status is auto.
- link currently points to /usr/lib/jvm/java-25-openjdk/bin/java
-/usr/lib/jvm/java-25-openjdk/bin/java - family java-25-openjdk priority 1
- follower alt-java: /usr/lib/jvm/java-25-openjdk/bin/alt-java
- follower jcmd: /usr/lib/jvm/java-25-openjdk/bin/jcmd
- follower keytool: /usr/lib/jvm/java-25-openjdk/bin/keytool
- follower rmiregistry: /usr/lib/jvm/java-25-openjdk/bin/rmiregistry
- follower jre: /usr/lib/jvm/java-25-openjdk
- follower alt-java.1.gz: /usr/share/man/man1/alt-java-java-25-openjdk.1.gz
- follower java.1.gz: /usr/share/man/man1/java-java-25-openjdk.1.gz
- follower jcmd.1.gz: /usr/share/man/man1/jcmd-java-25-openjdk.1.gz
- follower keytool.1.gz: /usr/share/man/man1/keytool-java-25-openjdk.1.gz
- follower rmiregistry.1.gz: /usr/share/man/man1/rmiregistry-java-25-openjdk.1.gz
-Current `best' version is /usr/lib/jvm/java-25-openjdk/bin/java.
+# java - status is auto.
+# link currently points to /usr/lib/jvm/java-25-openjdk/bin/java
+# /usr/lib/jvm/java-25-openjdk/bin/java - family java-25-openjdk priority 1
+# follower alt-java: /usr/lib/jvm/java-25-openjdk/bin/alt-java
+# follower jcmd: /usr/lib/jvm/java-25-openjdk/bin/jcmd
+# follower keytool: /usr/lib/jvm/java-25-openjdk/bin/keytool
+# follower rmiregistry: /usr/lib/jvm/java-25-openjdk/bin/rmiregistry
+# follower jre: /usr/lib/jvm/java-25-openjdk
+# follower alt-java.1.gz: /usr/share/man/man1/alt-java-java-25-openjdk.1.gz
+# follower java.1.gz: /usr/share/man/man1/java-java-25-openjdk.1.gz
+# follower jcmd.1.gz: /usr/share/man/man1/jcmd-java-25-openjdk.1.gz
+# follower keytool.1.gz: /usr/share/man/man1/keytool-java-25-openjdk.1.gz
+# follower rmiregistry.1.gz: /usr/share/man/man1/rmiregistry-java-25-openjdk.1.gz
+# Current `best' version is /usr/lib/jvm/java-25-openjdk/bin/java.
 ``` 
 
 | Command                           | Purpose                                  |
@@ -225,22 +224,10 @@ Current `best' version is /usr/lib/jvm/java-25-openjdk/bin/java.
 | `java --version`                  | Validate the active version              |
 
 ## Install Keycloak
-
-Before installing keycloak lets check what is in the zip file.
+Before installing keycloak let's check what is in the zip file.
 
 ```bash
-[kcadmin@keycloak ~]$ unzip -l rhbk-26.6.10.zip | head
-Archive:  rhbk-26.6.10.zip
-  Length      Date    Time    Name
----------  ---------- -----   ----
-        0  12-07-2026 21:57   rhbk-26.6.10/
-        0  12-07-2026 21:57   rhbk-26.6.10/conf/
-        0  12-07-2026 21:57   rhbk-26.6.10/themes/
-        0  12-07-2026 21:57   rhbk-26.6.10/bin/
-        0  12-07-2026 21:57   rhbk-26.6.10/bin/client/
-        0  12-07-2026 21:57   rhbk-26.6.10/bin/client/lib/
-        0  12-07-2026 21:57   rhbk-26.6.10/providers/
-[kcadmin@keycloak ~]$ unzip -vl rhbk-26.6.10.zip | head
+unzip -vl rhbk-26.6.10.zip | head
 Archive:  rhbk-26.6.10.zip
  Length   Method    Size  Cmpr    Date    Time   CRC-32   Name
 --------  ------  ------- ---- ---------- ----- --------  ----
@@ -258,11 +245,9 @@ Archive:  rhbk-26.6.10.zip
 | ------ | ------------------------------------------------------------- |
 | `-l`   | List archive contents                                         |
 | `-v`   | Display additional information, including compression and CRC |
-|        |                                                               |
 
 ### Installation Directory
-
-The directory will be `/opt` because this is where add-on packages gets normally installed and keycloak will run `kcsvc`. So the user with nologin profile has to be created
+The directory will be `/opt` because this is where add-on packages gets normally installed and keycloak will run under `kcsvc` service account. So the user with nologin profile has to be created
 
 ```bash
 useradd -r -s $(which nologin) kcsvc
@@ -270,6 +255,7 @@ useradd -r -s $(which nologin) kcsvc
 # s - shell
 sudo unzip -d rhbk-26.6.10.zip /opt/
 ```
+
 | Component          | Purpose                                                               |
 | ------------------ | --------------------------------------------------------------------- |
 | `-r`               | Creates a system account without creating a home directory by default |
@@ -310,7 +296,6 @@ OS: Linux 5.14.0-741.38.1.el9_9.x86_64 amd64
 | Service account        | `kcsvc`                |
 | Direct execution       | Successful             |
 | Installation ownership | `root:root`            |
-
 #### Directory Permissions
 The directory where all information is stored is under `/opt/rhbk-26.6.10/data` and this is the directory should be owned by `kcsvc`
 Data - directory for the server to store runtime information, such as transaction logs
@@ -333,15 +318,15 @@ sudo mkdir -pv /opt/rhbk-26.6.10/data/logs
 
 # verify
 export KEYCLOAKIS=/opt/rhbk-26.6.10
-[kcadmin@keycloak ~]$ sudo ls -ld $KEYCLOCKIS/data $KEYCLOCKIS/data/logs
-drwx------. 6 kcsvc kcsvc 63 Dec 27 09:36 /opt/rhbk-26.6.10/data
-drwx------. 2 kcsvc kcsvc  6 Dec 26 13:51 /opt/rhbk-26.6.10/data/logs
+sudo ls -ld $KEYCLOCKIS/data $KEYCLOCKIS/data/logs
+# drwx------. 6 kcsvc kcsvc 63 Dec 27 09:36 /opt/rhbk-26.6.10/data
+# drwx------. 2 kcsvc kcsvc  6 Dec 26 13:51 /opt/rhbk-26.6.10/data/logs
 
 # test on logs directory
 sudo --user=kcsvc test -x $KEYCLOCKIS/data/logs && echo $?
-0
+# 0
 sudo --user=kcsvc test -w $KEYCLOCKIS/data/logs && echo $?
-0
+# 0
 # test on data directory
 sudo --user=kcsvc test -x $KEYCLOCKIS/data/ && echo $?
 # 0
@@ -351,7 +336,6 @@ sudo --user=kcsvc test -w $KEYCLOCKIS/data/ && echo $?
 ```
  
 ### keycloak startup modes
-
 It has two start up modes
 - start-dev
 - start
@@ -365,7 +349,6 @@ start-dev is clearly focused for testing and development has more losely focused
 | HTTPS configuration        | Optional                | Expected by default    |
 | Intended usage             | Development and testing | Production deployments |
 ### Configuring HTTPS for Keycloak
-
 For this we need certificates. How to create `CSR` and sign `CSR` is described in LAB-CA
 We will just verify the certificates
 
