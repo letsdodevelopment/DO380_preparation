@@ -31,7 +31,8 @@ To provision a VM with this configuration, refer to virt-install --help or man v
 
 export CDROMLOCATION=/var/lib/libvirt/images/rhel-9.8-x86_64-dvd.iso
 export VMDISKLOCATION=/var/lib/libvirt/images/keycloak.qcow2
-sudo virt-install --name keycloak --memory 4096 --vcpus 2 --cpu host-passthrough \
+sudo --preserve-env=CDROMLOCATION,VMDISKLOCATION virt-install \
+ --name keycloak --memory 4096 --vcpus 2 --cpu host-passthrough \
  --disk path=$VMDISKLOCATION,format=qcow2,size=30,target.bus=virtio \
  --cdrom $CDROMLOCATION \ --network=br0,model=virtio
  --autoconsole none --wait
@@ -75,14 +76,16 @@ When you copy a file e.g. `iso` into `/var/lib/libvirt/images` folder you should
 
 ```bash
 matchpathcon -V /var/lib/libvirt/images/rhel-9.8-x86_64-dvd.iso
-/var/lib/libvirt/images/rhel-9.8-x86_64-dvd.iso has context unconfined_u:object_r:user_tmp_t:s0, should be system_u:object_r:virt_image_t:s0
+# /var/lib/libvirt/images/rhel-9.8-x86_64-dvd.iso has context \
+# unconfined_u:object_r:user_tmp_t:s0, should be system_u:object_r:virt_image_t:s0
 
 # you can fix this using 
 restorecon -vF /var/lib/libvirt/images/rhel-9.8-x86_64-dvd.iso 
-# Relabeled /var/lib/libvirt/images/rhel-9.8-x86_64-dvd.iso from unconfined_u:object_r:user_tmp_t:s0 to
+# Relabeled /var/lib/libvirt/images/rhel-9.8-x86_64-dvd.iso \
+# from unconfined_u:object_r:user_tmp_t:s0 to
 
 matchpathcon -V /var/lib/libvirt/images/rhel-9.8-x86_64-dvd.iso
-/var/lib/libvirt/images/rhel-9.8-x86_64-dvd.iso verified.
+# /var/lib/libvirt/images/rhel-9.8-x86_64-dvd.iso verified.
 
 ```
 Now that storage and cd-rom is attached, next important thing is network. Currently all vms on this host are attached to br0
@@ -133,7 +136,13 @@ But to confirm this, check e.g. where is worker02 is connected
 
 **XML Validation**
 
-```xml
+```bash
+sudo --preserve-env=CDROMLOCATION,VMDISKLOCATION virt-install --name keycloak \
+ --memory 4096 --vcpus 2 --cpu host-passthrough \
+ --disk path=$VMDISKLOCATION,format=qcow2,size=30,target.bus=virtio \
+ --cdrom $CDROMLOCATION \ --network=br0,model=virtio --dry-run --print-xml
+```
+
 | Component          | Generated configuration   | Status |
 | ------------------ | ------------------------- | ------ |
 | Guest OS detection | RHEL 9.8                  | ✅      |
@@ -144,11 +153,7 @@ But to confirm this, check e.g. where is worker02 is connected
 | Network            | `br0`, VirtIO             | ✅      |
 | Graphical display  | VNC                       | ✅      |
 
-```
-```
 `virt-install` generates two configurations for the same VM during a multiphase installation.
-
-
 | Configuration | First XML       | Second XML       |
 | ------------- | --------------- | ---------------- |
 | Purpose       | OS installation | Normal operation |
