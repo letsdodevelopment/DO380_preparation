@@ -348,8 +348,8 @@ start-dev is clearly focused for testing and development has more losely focused
 | Strict hostname resolution | Disabled                | Enabled by default     |
 | HTTPS configuration        | Optional                | Expected by default    |
 | Intended usage             | Development and testing | Production deployments |
-### Configuring HTTPS for Keycloak
-For this we need certificates. How to create `CSR` and sign `CSR` is described in LAB-CA
+## Configuring HTTPS for Keycloak
+For this we need certificates. How to create `CSR` and sign `CSR` is described in [LAB-CA](LAB-CA.md)
 We will just verify the certificates
 
 ```bash
@@ -357,3 +357,46 @@ openssl verify -verify_hostname keycloak.home.arpa \
  -purpose sslserver \
  -CAfile /tmp/lab-ca.crt /opt/rhbk-26.6.10/conf/keycloak.crt
 ```
+
+### Permissions on certificate files
+
+Certificate files will be copied in `$KEYCLOCKIS/config` directory and permissions will be describe below
+
+|Identity|Required access|
+|---|---|
+|System administrator|Read and write|
+|Keycloak service account|Read only|
+|Others|No access|
+
+Because we want system administrators to able to manage the certificate and private key file
+
+```shell
+
+# move
+sudo mv -v keycloak.key /opt/rhbk-26.6.10/conf/
+sudo mv -v keycloak.crt /opt/rhbk-26.6.10/conf/
+
+# change ownership
+sudo chown -v kcadmin:kcsvc /opt/rhbk-26.6.10/conf/keycloak.key 
+sudo chown -v kcadmin:kcsvc /opt/rhbk-26.6.10/conf/keycloak.crt
+sudo chmod -v 0640 /opt/rhbk-26.6.10/conf/keycloak.key 
+sudo chmod -v 0640 /opt/rhbk-26.6.10/conf/keycloak.crt
+
+```
+
+Now that we have provided permissions and place them in right directory, now update `keycloak.conf` file in `/opt/rhbk-26.6.10/conf/` directory with `hostname` and certificate path and file should look as below
+
+```shell
+grep ^[^#] $KEYCLOCKIS/conf/keycloak.conf
+
+# https-certificate-file=/opt/rhbk-26.6.10/conf/keycloak.crt
+# https-certificate-key-file=/opt/rhbk-26.6.10/conf/keycloak.key
+# hostname=keycloak.home.arpa
+```
+
+
+> [!NOTE]
+> Keycloak dynamically determines the scheme and port from incoming requests. With our direct HTTPS configuration, the expected address is `https://keycloak.home.arpa:8443`
+> 
+
+
