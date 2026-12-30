@@ -28,7 +28,6 @@ To provision a VM with this configuration, refer to virt-install --help or man v
 | Network bridge     | `br0`                     |
 
 ```bash
-
 export CDROMLOCATION=/var/lib/libvirt/images/rhel-9.8-x86_64-dvd.iso
 export VMDISKLOCATION=/var/lib/libvirt/images/keycloak.qcow2
 sudo --preserve-env=CDROMLOCATION,VMDISKLOCATION virt-install \
@@ -36,8 +35,6 @@ sudo --preserve-env=CDROMLOCATION,VMDISKLOCATION virt-install \
  --disk path=$VMDISKLOCATION,format=qcow2,size=30,target.bus=virtio \
  --cdrom $CDROMLOCATION \ --network=br0,model=virtio
  --autoconsole none --wait
- 
-
 ```
 
 #### Decisions
@@ -47,6 +44,7 @@ Because I have single host i.e. no live migration requirements, QEMU recommends 
 
 ##### Where to store the file?
 You need to know the pool name and then the path of this pool
+
 ```Bash
 [ocpuser1@ocpsrv ~]$ sudo virsh pool-list
  Name     State    Autostart
@@ -154,6 +152,7 @@ sudo --preserve-env=CDROMLOCATION,VMDISKLOCATION virt-install --name keycloak \
 | Graphical display  | VNC                       | ✅      |
 
 `virt-install` generates two configurations for the same VM during a multiphase installation.
+
 | Configuration | First XML       | Second XML       |
 | ------------- | --------------- | ---------------- |
 | Purpose       | OS installation | Normal operation |
@@ -189,7 +188,9 @@ java-25-openjdk-headless-25.0.5.1.2-1.1.el9.x86_64
 
 
 ```
+
 Understand java and its path
+
 | Path                                    | Purpose                       |
 | --------------------------------------- | ----------------------------- |
 | `/usr/bin/java`                         | Command entry point           |
@@ -215,6 +216,7 @@ java - status is auto.
  follower rmiregistry.1.gz: /usr/share/man/man1/rmiregistry-java-25-openjdk.1.gz
 Current `best' version is /usr/lib/jvm/java-25-openjdk/bin/java.
 ``` 
+
 | Command                           | Purpose                                  |
 | --------------------------------- | ---------------------------------------- |
 | `alternatives --display java`     | Inspect current configuration            |
@@ -251,6 +253,7 @@ Archive:  rhbk-26.6.10.zip
        0  Stored        0   0% 12-07-2026 21:57 00000000  rhbk-26.6.10/providers/                               |
 
 ```
+
 | Option | Purpose                                                       |
 | ------ | ------------------------------------------------------------- |
 | `-l`   | List archive contents                                         |
@@ -280,6 +283,7 @@ sudo unzip -d rhbk-26.6.10.zip /opt/
 [kcadmin@keycloak ~]$ sudo id kcsvc
 uid=991(kcsvc) gid=991(kcsvc) groups=991(kcsvc)
 ```
+
 | Requirement                | Evidence             | Result |
 | -------------------------- | -------------------- | ------ |
 | Account exists             | `kcsvc`              | ✅      |
@@ -296,9 +300,8 @@ sudo --user=kcsvc /opt/rhbk-26.6.10/bin/kc.sh --version
 Keycloak 26.6.10.redhat-00001
 JVM: 25.0.5.1 (Red Hat, Inc. OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS)
 OS: Linux 5.14.0-741.38.1.el9_9.x86_64 amd64
-
-
 ```
+
 | Component              | Verified result        |
 | ---------------------- | ---------------------- |
 | Keycloak version       | `26.6.10.redhat-00001` |
@@ -361,7 +364,6 @@ start-dev is clearly focused for testing and development has more losely focused
 | Strict hostname resolution | Disabled                | Enabled by default     |
 | HTTPS configuration        | Optional                | Expected by default    |
 | Intended usage             | Development and testing | Production deployments |
-
 ### Configuring HTTPS for Keycloak
 
 For this we need certificates. How to create `CSR` and sign `CSR` is described in LAB-CA
