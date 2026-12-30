@@ -158,6 +158,7 @@ sudo --preserve-env=CDROMLOCATION,VMDISKLOCATION virt-install \
 | Purpose       | OS installation | Normal operation |
 | Boot order    | CD-ROM → HDD    | HDD              |
 | ISO attached  | Yes             | No               |
+
 Since we intend to use Cockpit for the RHEL installation, we can prevent `virt-install` from automatically launching its own console viewer using a flag `--noautoconsole` but the use of this flag immediately shutsdown the VM. Here shutdown = `destroy` Hence we must use flag `--wait`
 
 ## Configuring RHEL OS
