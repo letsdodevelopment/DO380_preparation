@@ -399,4 +399,56 @@ grep ^[^#] $KEYCLOCKIS/conf/keycloak.conf
 > Keycloak dynamically determines the scheme and port from incoming requests. With our direct HTTPS configuration, the expected address is `https://keycloak.home.arpa:8443`
 > 
 
+### Create initial admin user
+For clarification, I have `kcadmin` as Linux user and `kcsvc` a system account for running Keycloak service and now we need Keycloak user which will be admin account. It will be `kcadm` and document refers to GUI method but here i will use `cmd` method. As per the document, we need to define two environment variables.
+
+```shell
+read -srp "enter BOOTSTRAP_PASSWORD: "
+# enter password and this is captured in $REPLY
+export KC_BOOTSTRAP_ADMIN_USERNAME=kcadm
+export KC_BOOTSTRAP_ADMIN_PASSWORD=$REPLY
+
+```
+
+Since we will install and configure Keycloak using `kcsvc`, we will need to use `sudo` and plus these environmental variables. But before we start we will need to build this application. And this must happen using `sudo` i.e. root
+
+```shell
+sudo /opt/rhbk-26.6.10/bin/kc.sh build --db=dev-file
+```
+
+
+| Phase             | Execution account | Purpose                                             |
+| ----------------- | ----------------- | --------------------------------------------------- |
+| build             | `root` via `sudo` | Modify and optimize application artifacts           |
+| start --optimized | `kcsvc`           | Start Keycloak using the previously built artifacts |
+
+> [!NOTE] Important 🌀
+> The `--optimized` flag instructs Keycloak to skip the automatic build during startup. And another important distinction: The build requires appropriate write permissions. We are using `root` because of our existing installation ownership.
+
+#### Verify and start
+When everything runs as expected check the current config.
+
+```shell
+[kcadmin@keycloak ~]$ kc.sh show-config 
+Current Mode: production
+Current Configuration:
+	kc.hostname =  keycloak.home.arpa (keycloak.conf)
+	kc.log-console-output =  default (classpath application.properties)
+	kc.db =  dev-file (Persisted)
+	kc.optimized =  true (Persisted)
+	kc.version =  26.6.10.redhat-00001 (SysPropConfigSource)
+	kc.https-certificate-file =  /opt/rhbk-26.6.10/conf/keycloak.crt (keycloak.conf)
+	kc.https-certificate-key-file =  /opt/rhbk-26.6.10/conf/keycloak.key (keycloak.conf)
+	kc.log-file =  /opt/rhbk-26.6.10/bin/../data/log/keycloak.log (classpath application.properties)
+```
+
+Now start the Keycloak service
+
+```shell
+
+sudo --user=kcsvc \
+ --preserve-env=KC_BOOTSTRAP_ADMIN_USERNAME,KC_BOOTSTRAP_ADMIN_PASSWORD \
+ $KEYCLOAKIS/bin/kc.sh start --optimized
+
+```
 
