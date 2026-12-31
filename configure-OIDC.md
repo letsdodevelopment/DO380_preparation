@@ -400,7 +400,19 @@ grep ^[^#] $KEYCLOCKIS/conf/keycloak.conf
 > 
 
 ### Create initial admin user
-For clarification, I have `kcadmin` as Linux user and `kcsvc` a system account for running Keycloak service and now we need Keycloak user which will be admin account. It will be `kcadm` and document refers to GUI method but here i will use `cmd` method. As per the document, we need to define two environment variables.
+For clarification, I have `kcadmin` as Linux user and `kcsvc` a system account for running Keycloak service and now we need Keycloak user which will be admin account. It will be `kcadm` and document refers to GUI method but here i will use `cmd` method. 
+
+🔅 Remember these distinctions
+
+|Component|Purpose|
+|---|---|
+|`kcadmin`|Linux administrator|
+|`kcsvc`|Linux service account|
+|`kcadm`|Temporary Keycloak administrator|
+|`kc.sh`|Keycloak server management|
+|`kcadm.sh`|Keycloak administrative CLI|
+
+As per the document, we need to define two environment variables.
 
 ```shell
 read -srp "enter BOOTSTRAP_PASSWORD: "
@@ -416,14 +428,16 @@ Since we will install and configure Keycloak using `kcsvc`, we will need to use 
 sudo /opt/rhbk-26.6.10/bin/kc.sh build --db=dev-file
 ```
 
+Since this is lab, no database is used. Instead dev-file is used for lab purpose only.
 
 | Phase             | Execution account | Purpose                                             |
 | ----------------- | ----------------- | --------------------------------------------------- |
 | build             | `root` via `sudo` | Modify and optimize application artifacts           |
 | start --optimized | `kcsvc`           | Start Keycloak using the previously built artifacts |
 
-> [!NOTE] Important 🌀
-> The `--optimized` flag instructs Keycloak to skip the automatic build during startup. And another important distinction: The build requires appropriate write permissions. We are using `root` because of our existing installation ownership.
+
+> [!NOTE] 
+>  🌀 The `--optimized` flag instructs Keycloak to skip the automatic build during startup. And another important distinction: The build requires appropriate write permissions. We are using `root` because of our existing installation ownership.
 
 #### Verify and start
 When everything runs as expected check the current config.
@@ -452,3 +466,189 @@ sudo --user=kcsvc \
 
 ```
 
+#### HTTPS and OIDC Verification
+An OIDC provider publishes a JSON document describing its authentication endpoints and configuration and it exposes this document as below
+
+```shell
+/realms/{realm-name}/.well-known/openid-configuration
+
+curl -s https://keycloak.home.arpa:8443/realms/master/.well-known/openid-configuration | jq -r .issuer
+
+# https://keycloak.home.arpa:8443/realms/master
+
+```
+
+The issuer uniquely identifies this OIDC provider's realm. Its value must match the `iss` claim in ID tokens issued by that realm.
+
+### Keycloak realm configuration
+A Keycloak realm manages its own users, credentials, groups, roles and clients. Realms provide isolation between these resources. You can read this as Multi-tenancy.
+
+Red Hat recommends reserving the `master` realm for administering Keycloak and managing other realms.
+
+Here are few examples of about Realm
+
+#### Model 1 — Realm per tenant
+
+```mermaid
+flowchart TD
+    K[Keycloak Server]
+    K --> A[Company A Realm]
+    K --> B[Company B Realm]
+    A --> AU[Users and Groups]
+    A --> AC[Clients]
+    B --> BU[Users and Groups]
+    B --> BC[Clients]
+
+```
+
+Each company has its own isolated realm, users, groups, clients and authentication configuration. So here Company A and Company B are two different tenants.
+
+#### Model 2 — Organizations within a shared realm
+
+```mermaid
+flowchart TD
+    K[Keycloak Server]
+    K --> R[Shared Realm]
+    R --> C[Shared Clients]
+    R --> A[Organization A]
+    R --> B[Organization B]
+    A --> AG[Organization Groups]
+    B --> BG[Organization Groups]
+```
+
+Keycloak Organizations enable multi-tenancy within a realm, particularly for business-to-business scenarios. [Red Hat Documentation](https://docs.redhat.com/en/documentation/red_hat_build_of_keycloak/26.6/html/server_administration_guide/managing_organizations?utm_source=chatgpt.com). This is more like a Organization Units of Active Directory.
+
+#### Architecture of this Lab
+
+Here we are using external_providers as the name of our realm.
+
+```mermaid
+flowchart TD
+    K[Keycloak Server]
+    K --> M[master]
+    K --> E[external_providers]
+    E --> C[Client: openshift]
+    E --> G[Realm Groups]
+    G --> CO[contractors]
+    G --> PA[partners]
+    CO --> A[andreas]
+    CO --> B[carsten]
+    PA --> J[joachin]
+
+```
+
+In this case, the issuer would be as below
+
+```shell
+https://keycloak.home.arpa:8443/realms/external_providers
+```
+
+#### Authenticate and get token
+
+I have to establish an authenticated administrative session using `kcadm.sh`, without exposing the password on the command line. When you type kcadm.sh without any flag here is the first line
+
+```shell
+Use 'kcadm.sh config credentials' command with username and password to start a session against a specific
+server and realm.
+
+```
+
+But this won't work out of the box as you will get the following error message
+
+```shell
+/opt/rhbk-26.6.10/bin/kcadm.sh config credentials --server https://keycloak.home.arpa:8443 \
+--realm master --user kcadm
+# Logging into https://keycloak.home.arpa:8443 as user kcadm of realm master
+# Enter password:
+# Failed to send request - (certificate_unknown) PKIX path building failed: sun.security.provider.certpath.SunCertPathBuilderException: unable to find valid certification path to requested target
+
+```
+
+Here clearly a certificate error. Even though `kcadm.sh` runs on the same VM as Keycloak, it is an independent Java-based HTTPS client.
+
+##### Keytool and Java certificate trust
+
+This is side topic but must. As a first step check what `keytool` knows.
+
+```shell
+[kcadmin@keycloak ~]$ keytool --list
+keytool error: java.lang.Exception: Keystore file does not exist: /home/kcadmin/.keystore
+
+```
+
+As seen above, by default `keytool` checks if there are any `keystore` file in local directory. Now what is in the default keystore. Password is blank
+
+```shell
+[kcadmin@keycloak ~]$ keytool --list -cacerts
+Enter keystore password:  
+
+*****************  WARNING WARNING WARNING  *****************
+* The integrity of the information stored in your keystore  *
+* has NOT been verified!  In order to verify its integrity, *
+* you must provide your keystore password.                  *
+*****************  WARNING WARNING WARNING  *****************
+
+Keystore type: JKS
+Keystore provider: SUN
+
+Your keystore contains 118 entries
+```
+
+There are 118 entries, but for us it is important if my lab-ca.crt is already there. To know this I need to create SHA256 fingerprint because all certs in default store has SHA256 fingerprint
+
+```shell
+openssl x509 -in /tmp/lab-ca.crt -noout -fingerprint
+# SHA1 Fingerprint=7A:25:87:10:4D:A2:64:C6:1D:B5:55:35:B7:3A:66:5B:81:2C:B6:62
+
+openssl x509 -in /tmp/lab-ca.crt \
+-noout -SHA256 -fingerprint SHA256 
+# Fingerprint=55:30:49:50:74:C8:AA:C4:82:54:5D:CD:71:03:59:F3:E4:24:C7:A8:6E:FC:EA:EC:02:C1:AB:E5:3A:E1:30:62
+
+```
+
+I compare `lab-ca.crt` `SHA256` fingerprint with `keytool --list -cacerts`  and it was not found. 
+
+
+> [!Tip]
+> By the `-SHA256` flag is hidden under  `-* Any supported digest, used for signing and printing` when you type `keytool --help` 
+
+This means, we have two options, update the default store or create dedicated one
+
+| Approach                    | Scope                                                           |
+| --------------------------- | --------------------------------------------------------------- |
+| RHEL system-wide truststore | Applications using the shared system truststore, including Java |
+| Dedicated Java truststore   | Applications explicitly configured to use that truststore       |
+
+I choose a **dedicated truststore** for this exercise so that we can establish trust specifically for the Keycloak Admin CLI without modifying system-wide trust.
+
+You need to review keytool documentation for this
+
+```shell
+# import ca certificate
+keytool -import -f /tmp/lab-ca.crt -storetype JKS -keystore truststore.jks -storepass -alias lab-ca
+
+# verify
+
+```
+
+if the `-keystore ks_file` option is specified but `ks_file` doesn't exist, then it is created. In my case it is truststore.jks
+
+```shell
+keytool -list -keystore truststore.jks 
+Enter keystore password:  
+Keystore type: JKS
+Keystore provider: SUN
+
+Your keystore contains 1 entry
+
+lab-ca, Dec 27, 2026, trustedCertEntry, 
+Certificate fingerprint (SHA-256): 55:30:49:50:74:C8:AA:C4:82:54:5D:CD:71:03:59:F3:E4:24:C7:A8:6E:FC:EA:EC:02:C1:AB:E5:3A:E1:30:62
+```
+
+| Validation          | Result               |
+| ------------------- | -------------------- |
+| Keystore type       | JKS ✅                |
+| Number of entries   | 1 ✅                  |
+| Alias               | `lab-ca` ✅           |
+| Entry type          | `trustedCertEntry` ✅ |
+| SHA-256 fingerprint | Exact match ✅        |
