@@ -348,7 +348,8 @@ start-dev is clearly focused for testing and development has more losely focused
 | Strict hostname resolution | Disabled                | Enabled by default     |
 | HTTPS configuration        | Optional                | Expected by default    |
 | Intended usage             | Development and testing | Production deployments |
-## Configuring HTTPS for Keycloak
+## Configuring Keycloak
+
 For this we need certificates. How to create `CSR` and sign `CSR` is described in [LAB-CA](LAB-CA.md)
 We will just verify the certificates
 
@@ -612,6 +613,7 @@ I compare `lab-ca.crt` `SHA256` fingerprint with `keytool --list -cacerts`  and 
 > [!Tip]
 > By the `-SHA256` flag is hidden under  `-* Any supported digest, used for signing and printing` when you type `keytool --help` 
 
+
 This means, we have two options, update the default store or create dedicated one
 
 | Approach                    | Scope                                                           |
@@ -625,7 +627,8 @@ You need to review keytool documentation for this
 
 ```shell
 # import ca certificate
-keytool -import -f /tmp/lab-ca.crt -storetype JKS -keystore truststore.jks -storepass -alias lab-ca
+keytool -import -f /tmp/lab-ca.crt -storetype JKS \
+ -keystore truststore.jks -storepass -alias lab-ca
 
 # verify
 
@@ -642,7 +645,9 @@ Keystore provider: SUN
 Your keystore contains 1 entry
 
 lab-ca, Dec 27, 2026, trustedCertEntry, 
-Certificate fingerprint (SHA-256): 55:30:49:50:74:C8:AA:C4:82:54:5D:CD:71:03:59:F3:E4:24:C7:A8:6E:FC:EA:EC:02:C1:AB:E5:3A:E1:30:62
+# Certificate fingerprint (SHA-256): \
+# 55:30:49:50:74:C8:AA:C4:82:54:5D:CD:\
+# 71:03:59:F3:E4:24:C7:A8:6E:FC:EA:EC:02:C1:AB:E5:3A:E1:30:62
 ```
 
 | Validation          | Result               |
@@ -652,3 +657,535 @@ Certificate fingerprint (SHA-256): 55:30:49:50:74:C8:AA:C4:82:54:5D:CD:71:03:59:
 | Alias               | `lab-ca` ✅           |
 | Entry type          | `trustedCertEntry` ✅ |
 | SHA-256 fingerprint | Exact match ✅        |
+
+#####  Change keystore password 
+Here is a side learning, on how to change storepass
+
+```shell
+[kcadmin@keycloak ~]$ keytool -storepasswd -keystore truststore.jks 
+Enter keystore password:  
+New keystore password: 
+Re-enter new keystore password:
+```
+
+Now lets try authentication again.
+
+```shell
+# small preparation
+export PATH=$PATH:$KEYCLOAKIS/bin
+read -sr TRUSTPASS
+read -sr KCADMPWD
+KEYCLOAKSRV=https://keycloak.home.arpa:8443
+REALM=master
+KEYCLOAKUSER=kcadm
+
+# authenticate and generate token
+kcadm.sh config credentials --server $KEYCLOAKSRV --user $KEYCLOAKUSER \
+ --password $KCADMPWD --realm $REALM --truststore truststore.jks --trustpass $TRUSTPASS
+
+```
+
+Validate access
+
+```shell
+kcadm.sh get realms --truststore truststore.jks \
+ --trustpass $TRUSTPASS \
+ --fields id,realm,enabled,displayName
+```
+
+```json
+[
+  {
+    "id": "f5aa8ef5-838d-457c-accd-43dde68ffc87",
+    "realm": "master",
+    "displayName": "Red Hat build of Keycloak",
+    "enabled": true
+  }
+]
+```
+
+| Validation                   | Result       |
+| ---------------------------- | ------------ |
+| TLS certificate trust        | ✅ Successful |
+| Keycloak authentication      | ✅ Successful |
+| Authenticated session reuse  | ✅ Successful |
+| Authorization to list realms | ✅ Successful |
+| Master realm enabled         | ✅ Confirmed  |
+
+#### Create realm/Tenant - external_providers realm
+I need to create tenant for external contractors and partners
+
+| Requirement              | Value                           |
+| ------------------------ | ------------------------------- |
+| Realm name               | `external_providers`            |
+| Enabled                  | `true`                          |
+| Authentication mechanism | Existing administrative session |
+| Configuration method     | Keycloak Admin CLI              |
+
+```
+kcadm.sh create realms --set realm=external_providers --set enabled=true
+```
+
+
+```shell
+kcadm.sh create realms --set realm=external_providers \
+ --set enabled=true --truststore truststore.jks
+```
+
+Verify if the tenant is created
+
+```shell
+[kcadmin@keycloak ]$ kcadm.sh get realms --truststore truststore.jks --trustpass $TRUSTPASS --fields id,realm,enabled,displayName
+[ {
+  "id" : "a4e1186b-cdb2-453d-9cb1-af6e883baf5a",
+  "realm" : "external_providers",
+  "enabled" : true
+}, {
+  "id" : "f5aa8ef5-838d-457c-accd-43dde68ffc87",
+  "realm" : "master",
+  "displayName" : "Red Hat build of Keycloak",
+  "enabled" : true
+} ]
+
+```
+
+|Group|Future OpenShift role|Project|
+|---|---|---|
+|`contractors`|edit|`auth-oidc`|
+|`partners`|view|`auth-oidc`|
+
+#### Creating Keycloak groups
+
+Here group is endpoint but there are other endpoint e.g. user, clients etc
+
+```shell
+# create contractor group
+kcadm.sh create groups --target-realm=external_providers \
+ --set name=contractors \
+ --truststore truststore.jks \
+ --trustpass $TRUSTPASS
+ 
+# create partners group
+kcadm.sh create groups --target-realm=external_providers \
+ --set name=partners \
+ --truststore truststore.jks \
+ --trustpass $TRUSTPASS
+```
+
+##### Verifying groups
+
+```shell
+kcadm.sh get groups --target-realm external_providers --truststore truststore.jks --trustpass $TRUSTPASS | jq
+```
+
+```json
+[
+  {
+    "id": "133ca980-4ef9-45d7-bd6b-8a81f636aab2",
+    "name": "contractors",
+    "path": "/contractors",
+    "subGroupCount": 0,
+    "subGroups": [],
+    "access": {
+      "view": true,
+      "viewMembers": true,
+      "manageMembers": true,
+      "manage": true,
+      "manageMembership": true
+    }
+  },
+  {
+    "id": "7917e659-04d9-401e-8f0b-edc2a51a3dc0",
+    "name": "partners",
+    "path": "/partners",
+    "subGroupCount": 0,
+    "subGroups": [],
+    "access": {
+      "view": true,
+      "viewMembers": true,
+      "manageMembers": true,
+      "manage": true,
+      "manageMembership": true
+    }
+  }
+]
+
+```
+
+
+Both are top-level groups with unique IDs. Remember the distinction between `name` and `path` when we configure OIDC claims later.
+
+|Group|Path|Status|
+|---|---|---|
+|`contractors`|`/contractors`|✅ Created|
+|`partners`|`/partners`|✅ Created|
+
+#### Creating users
+
+As groups are created we will create users, command is more or less similar
+
+```shell
+kcadm.sh create users --target-realm external_providers --set \
+ username=andreas -s enabled=true \
+ --truststore truststore.jks \
+ --trustpass $TRUSTPASS
+# Created new user with id '4fb08588-f6e8-43d3-8329-b3e0f49d4aa1'
+
+kcadm.sh create users --target-realm external_providers --set \
+ username=carsten -s enabled=true \
+ --truststore truststore.jks \
+ --trustpass $TRUSTPASS
+# Created new user with id '987cd61b-5508-4dda-877f-bae888fee65b'
+
+kcadm.sh create users --target-realm external_providers --set \
+ username=joachin -s enabled=true \
+ --truststore truststore.jks \
+ --trustpass $TRUSTPASS
+# Created new user with id 'a5c621de-0f11-4b08-9e87-4566198727c6'
+```
+
+##### Verify users
+
+```shell
+[kcadmin@keycloak ]$ kcadm.sh get users --target-realm external_providers  --truststore truststore.jks  --trustpass $TRUSTPASS --fields id,username,enabled | jq
+[
+  {
+    "id": "4fb08588-f6e8-43d3-8329-b3e0f49d4aa1",
+    "username": "andreas",
+    "enabled": true
+  },
+  {
+    "id": "987cd61b-5508-4dda-877f-bae888fee65b",
+    "username": "carsten",
+    "enabled": true
+  },
+  {
+    "id": "a5c621de-0f11-4b08-9e87-4566198727c6",
+    "username": "joachin",
+    "enabled": true
+  }
+]
+
+```
+
+#### Configuring user credentials
+Currently, users are created and enabled their accounts without assigning passwords, now lets do set a temporary password
+
+```shell
+read -sr TMPPWD
+kcadm.sh set-password --target-realm external_providers \
+ --truststore truststore.jks --trustpass $TRUSTPASS  \
+ --username sophia \
+ --new-password "$TMPPWD" -t
+
+```
+
+##### verify the change
+
+```shell
+[kcadmin@keycloak ]$ kcadm.sh get users/7c931743-74f9-43e6-bdf8-e40e1909bdf3 --target-realm external_providers  --truststore truststore.jks  --trustpass $TRUSTPASS | jq
+{
+  "id": "7c931743-74f9-43e6-bdf8-e40e1909bdf3",
+  "username": "sophia",
+  "emailVerified": false,
+  "enabled": true,
+  "createdTimestamp": 1798729830392,
+  "totp": false,
+  "disableableCredentialTypes": [],
+  "requiredActions": [
+    "UPDATE_PASSWORD" # This is important
+  ],
+  "notBefore": 0,
+  "access": {
+    "manageGroupMembership": true,
+    "resetPassword": true,
+    "view": true,
+    "mapRoles": true,
+    "impersonate": true,
+    "manage": true
+  }
+}
+
+```
+
+#### Assigning users to groups
+Below is the mapping for the user to the group
+
+| Username | `userId`                               | Group       | `groupId`                              |
+| -------- | -------------------------------------- | ----------- | -------------------------------------- |
+| andreas  | `4fb08588-f6e8-43d3-8329-b3e0f49d4aa1` | contractors | `133ca980-4ef9-45d7-bd6b-8a81f636aab2` |
+| carsten  | `987cd61b-5508-4dda-877f-bae888fee65b` | contractors | `133ca980-4ef9-45d7-bd6b-8a81f636aab2` |
+| joachin  | `a5c621de-0f11-4b08-9e87-4566198727c6` | partners    | `7917e659-04d9-401e-8f0b-edc2a51a3dc0` |
+| sophia   | `7c931743-74f9-43e6-bdf8-e40e1909bdf3` | partner     | `7917e659-04d9-401e-8f0b-edc2a51a3dc0` |
+
+Adding user to group is bit involved
+
+```shell
+kcadm.sh update users/<userId>/groups/<groupId> -r demorealm -s realm=demorealm -s userId=userId -s groupId=groupId -n
+```
+
+What is the purpose of `--no-merge`
+
+| Short | Long             | Purpose                                                      |
+| ----- | ---------------- | ------------------------------------------------------------ |
+| `-r`  | `--target-realm` | Selects the realm against which the operation executes.      |
+| `-s`  | `--set`          | Sets attributes in the JSON request body.                    |
+| `-n`  | `--no-merge`     | performs PUT directly without check i.e. doing get operation |
+
+
+```shell
+
+PARTNERID="7917e659-04d9-401e-8f0b-edc2a51a3dc0"
+CONTRACTID="133ca980-4ef9-45d7-bd6b-8a81f636aab2"
+andreasid="4fb08588-f6e8-43d3-8329-b3e0f49d4aa1"
+carstenid="a5c621de-0f11-4b08-9e87-4566198727c6"
+joachinid="a5c621de-0f11-4b08-9e87-4566198727c6"
+sophiaid="7c931743-74f9-43e6-bdf8-e40e1909bdf3"
+
+kcadm.sh update users/$sophiaid/groups/$PARTNERID \
+ --target-realm external_providers \
+ --set userId=$sophiaid \
+ --set groupId=$PARTNERID \
+ --no-merge  --truststore truststore.jks \
+ --trustpass $TRUSTPASS
+```
+
+#####  Verify
+You need to know the API call to get the membership of a group. Here is the below
+
+```
+#### GET /admin/realms/{realm}/groups/{group-id}/members
+
+```
+
+Lets use above and convert it to apply for `kcadm.s`h to find members of partner group
+
+```shell
+kcadm.sh get groups/$PARTNERID/members  --target-realm external_providers  --truststore truststore.jks  --trustpass $TRUSTPASS | jq
+[
+  {
+    "id": "a5c621de-0f11-4b08-9e87-4566198727c6",
+    "username": "joachin",
+    "emailVerified": false,
+    "enabled": true,
+    "createdTimestamp": 1798387673679,
+    "totp": false,
+    "disableableCredentialTypes": [],
+    "requiredActions": [
+      "UPDATE_PASSWORD"
+    ],
+    "notBefore": 0
+  },
+  {
+    "id": "7c931743-74f9-43e6-bdf8-e40e1909bdf3",
+    "username": "sophia",
+    "emailVerified": false,
+    "enabled": true,
+    "createdTimestamp": 1798729830392,
+    "totp": false,
+    "disableableCredentialTypes": [],
+    "requiredActions": [
+      "UPDATE_PASSWORD"
+    ],
+    "notBefore": 0
+  }
+]
+
+```
+
+```shell
+# contractors
+kcadm.sh get groups/$CONTRACTID/members  --target-realm external_providers  --truststore truststore.jks  --trustpass $TRUSTPASS | jq
+
+[
+  {
+
+    "id": "4fb08588-f6e8-43d3-8329-b3e0f49d4aa1",
+    "username": "andreas",
+    "emailVerified": false,
+    "enabled": true,
+    "createdTimestamp": 1798387638572,
+    "totp": false,
+    "disableableCredentialTypes": [],
+    "requiredActions": [
+      "UPDATE_PASSWORD"
+    ],
+    "notBefore": 0
+  },
+  {
+    "id": "987cd61b-5508-4dda-877f-bae888fee65b",
+    "username": "carsten",
+    "emailVerified": false,
+    "enabled": true,
+    "createdTimestamp": 1798387656977,
+    "totp": false,
+    "disableableCredentialTypes": [],
+    "requiredActions": [
+      "UPDATE_PASSWORD"
+    ],
+    "notBefore": 0
+  }
+]
+```
+
+## Keycloak OIDC client configuration
+
+This is new topic and complicated and hence it has its own section. We must establish the relationship between OpenShift and Keycloak. Hence we need to understand who is client and who is server here
+
+|Component|OIDC role|
+|---|---|
+|OpenShift|OIDC Client (Relying Party)|
+|Keycloak — `external_providers` realm|OpenID Provider (OP)|
+
+### OIDC Authorization Code Flow
+There is one important step in the **OIDC Authorization Code Flow**, which OpenShift uses. [Red Hat Documentation](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/authentication_and_authorization/configuring-identity-providers?utm_source=chatgpt.com)
+
+1. Andreas enters his credentials on Keycloak.
+2. Keycloak successfully authenticates Andreas.
+3. Keycloak redirects Andreas's browser back to OpenShift with a temporary **authorization code**.
+4. The OpenShift OAuth server exchanges this code directly with Keycloak.
+5. Keycloak returns an **ID token** and an **access token**. [openid.net](https://openid.net/specs/openid-connect-core-1_0.html?utm_source=chatgpt.com)
+
+This exchange allows Andreas's password to remain exclusively with Keycloak.
+
+### Your next question
+We now have two tokens.
+
+- ID token
+- Access token
+
+|Token|Purpose|
+|---|---|
+|ID token|Establishes who authenticated.|
+|Access token|Authorizes access to protected resources, such as Keycloak's UserInfo endpoint.|
+### An important distinction in our architecture
+- **Keycloak** authenticates Andreas and issues its tokens.
+- **OpenShift's OAuth server** validates the identity and issues its own access token for accessing the OpenShift API.
+- **OpenShift RBAC** determines whether Andreas can perform operations within `auth-oidc`. [Red Hat Documentation](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/authentication_and_authorization/configuring-internal-oauth?utm_source=chatgpt.com)
+
+### Connecting this to client registration
+
+Imagine Keycloak authenticates users for both OpenShift and another application, such as Grafana. Andreas presents a valid, unexpired ID token issued specifically for Grafana.
+
+**How would OpenShift determine whether that ID token was intended for OpenShift?**
+Hint — revisit the `claims_supported` section of your earlier OIDC discovery document.
+
+```json
+[ocpuser1@ocpsrv ~]$ curl -s https://keycloak.home.arpa:8443/realms/external_providers/.well-known/openid-configuration | jq .claims_supported
+[
+  "iss",
+  "sub", # subject
+  "aud", # audience
+  "exp",
+  "iat",
+  "auth_time",
+  "name",
+  "given_name",
+  "family_name",
+  "preferred_username",
+  "email",
+  "acr",
+  "azp",
+  "nonce"
+]
+```
+
+|Token audience|Audience validation|
+|---|---|
+|`"aud": "openshift"`|✅ Pass|
+|`"aud": "grafana"`|❌ Fail|
+
+#### What is available in the existing realm
+
+```shell
+kcadm.sh get clients --target-realm external_providers --truststore truststore.jks --fields id,clientId,protocol,publicClient,enabled
+Enter truststore password:
+
+[ {
+  "id" : "69ada1ac-9599-4c2f-b9b2-84771131eff7",
+  "clientId" : "account",
+  "enabled" : true,
+  "publicClient" : true,
+  "protocol" : "openid-connect"
+}, {
+  "id" : "f53b8ac4-516e-487a-924b-c444898ff52b",
+  "clientId" : "account-console",
+  "enabled" : true,
+  "publicClient" : true,
+  "protocol" : "openid-connect"
+}, {
+  "id" : "7486e1c0-cb9f-4036-9b51-ced0279a8917",
+  "clientId" : "admin-cli",
+  "enabled" : true,
+  "publicClient" : true,
+  "protocol" : "openid-connect"
+}, {
+  "id" : "7e022dbe-8707-4a25-9450-d28b7008df2f",
+  "clientId" : "broker",
+  "enabled" : true,
+  "publicClient" : false,
+  "protocol" : "openid-connect"
+}, {
+  "id" : "4e00d9d4-c9df-45b4-ba03-1fa7b614a74e",
+  "clientId" : "realm-management",
+  "enabled" : true,
+  "publicClient" : false,
+  "protocol" : "openid-connect"
+}, {
+  "id" : "413c7401-3851-4ed4-aa23-10034255eec9",
+  "clientId" : "security-admin-console",
+  "enabled" : true,
+  "publicClient" : true,
+  "protocol" : "openid-connect"
+} ]
+```
+
+To create a client configuration for OpenShift lets agree on these parameters
+
+```json
+{
+  "id" : "413c7401-3851-4ed4-aa23-10034255eec9", # automatically generated
+  "clientId" : "security-admin-console", # it will be openshift in our case
+  "enabled" : true, # will be enabled
+  "publicClient" : true, # will be false since our client will be confidential
+  "protocol" : "openid-connect" # will use
+}
+
+```
+
+| Client type         | Characteristic                                                      |
+| ------------------- | ------------------------------------------------------------------- |
+| Public client       | Cannot securely maintain the confidentiality of its credentials.    |
+| Confidential client | Can securely store credentials and authenticate itself to Keycloak. |
+
+### Discovering the redirect URI
+
+You need to know what is the route configured for `openshift-authentication` and then name which you have decided by esp `oauth.spec.identityProviders.name` and one thing to remember `oauth2callback`
+
+
+```
+https://oauth-openshift.apps.ocp.home.arpa/oauth2callback/org-a
+```
+
+| Parameter                       | Example                              | Who determines it?                                  |
+| ------------------------------- | ------------------------------------ | --------------------------------------------------- |
+| `clientID`                      | `openshift`                          | You choose it during Keycloak client registration.  |
+| `spec.identityProviders[].name` | `org-a`                              | You choose it during OpenShift OAuth configuration. |
+| OAuth hostname                  | `oauth-openshift.apps.ocp.home.arpa` | OpenShift cluster configuration                     |
+| `/oauth2callback/`              | Fixed path                           | OpenShift implementation                            |
+
+```shell
+[ocpuser1@ocpsrv ~]$ oc explain oauth.spec.identityProviders.openID.clientID
+GROUP:      config.openshift.io
+KIND:       OAuth
+VERSION:    v1
+
+FIELD: clientID <string>
+
+
+DESCRIPTION:
+    clientID is the oauth client ID
+```
+
+The `clientID` in OpenShift must match the `clientId` registered in Keycloak. 
+
