@@ -1040,15 +1040,16 @@ This is new topic and complicated and hence it has its own section. We must esta
 ### OIDC Authorization Code Flow
 There is one important step in the **OIDC Authorization Code Flow**, which OpenShift uses. [Red Hat Documentation](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/authentication_and_authorization/configuring-identity-providers?utm_source=chatgpt.com)
 
-1. Andreas enters his credentials on Keycloak.
-2. Keycloak successfully authenticates Andreas.
+1. Andreas connects to the OpenShift Portal, OCP determines Andreas is not logged in.
+2. OCP redirects browser to Keycloak.
+	1. Andreas enters his credentials on Keycloak.
+	2. Keycloak successfully authenticates Andreas.
 3. Keycloak redirects Andreas's browser back to OpenShift with a temporary **authorization code**.
 4. The OpenShift OAuth server exchanges this code directly with Keycloak.
 5. Keycloak returns an **ID token** and an **access token**. [openid.net](https://openid.net/specs/openid-connect-core-1_0.html?utm_source=chatgpt.com)
 
 This exchange allows Andreas's password to remain exclusively with Keycloak.
 
-### Your next question
 We now have two tokens.
 
 - ID token
@@ -1058,12 +1059,11 @@ We now have two tokens.
 |---|---|
 |ID token|Establishes who authenticated.|
 |Access token|Authorizes access to protected resources, such as Keycloak's UserInfo endpoint.|
-### An important distinction in our architecture
+
+**An important distinction in our architecture**
 - **Keycloak** authenticates Andreas and issues its tokens.
 - **OpenShift's OAuth server** validates the identity and issues its own access token for accessing the OpenShift API.
 - **OpenShift RBAC** determines whether Andreas can perform operations within `auth-oidc`. [Red Hat Documentation](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/authentication_and_authorization/configuring-internal-oauth?utm_source=chatgpt.com)
-
-### Connecting this to client registration
 
 Imagine Keycloak authenticates users for both OpenShift and another application, such as Grafana. Andreas presents a valid, unexpired ID token issued specifically for Grafana.
 
@@ -1098,7 +1098,9 @@ Hint — revisit the `claims_supported` section of your earlier OIDC discovery d
 #### What is available in the existing realm
 
 ```shell
-kcadm.sh get clients --target-realm external_providers --truststore truststore.jks --fields id,clientId,protocol,publicClient,enabled
+kcadm.sh get clients --target-realm external_providers \
+ --truststore truststore.jks \
+ --fields id,clientId,protocol,publicClient,enabled
 Enter truststore password:
 
 [ {
@@ -1153,10 +1155,10 @@ To create a client configuration for OpenShift lets agree on these parameters
 
 ```
 
-| Client type         | Characteristic                                                      |
-| ------------------- | ------------------------------------------------------------------- |
-| Public client       | Cannot securely maintain the confidentiality of its credentials.    |
-| Confidential client | Can securely store credentials and authenticate itself to Keycloak. |
+| Client type         | Characteristic                                                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Public client       | Cannot securely maintain the confidentiality of its credentials.                                                                                  |
+| Confidential client | Can securely store credentials and authenticate itself to Keycloak and  provide client secrets when they exchange the temporary codes for tokens. |
 
 ### Discovering the redirect URI
 
@@ -1189,3 +1191,169 @@ DESCRIPTION:
 
 The `clientID` in OpenShift must match the `clientId` registered in Keycloak. 
 
+Now we create a client in Keycloak that allows OpenShift to authenticate external users through the Authorization Code Flow. The following parameters are finalized
+
+| Parameter               | Value                       |
+| ----------------------- | --------------------------- |
+| Realm                   | `external_providers`        |
+| Client ID (proposed)    | `openshift`                 |
+| Protocol                | `openid-connect`            |
+| Enabled                 | `true`                      |
+| Public client           | `false`                     |
+| Authorization Code Flow | Enabled                     |
+| Valid redirect URI      | Exact URI established above |
+|                         |                             |
+After inspecting the complete `JSON` representation of an existing Keycloak client. Two important parameters are still required as marked below
+
+```json
+  {
+    "id": "4800960b-9666-4f51-8506-5dceba4478f6",
+    "clientId": "external_providers-realm",
+    "name": "external_providers Realm",
+    "surrogateAuthRequired": false,
+    "enabled": true,
+    "alwaysDisplayInConsole": false,
+    "clientAuthenticatorType": "client-secret",
+    "redirectUris": [], // this one
+    "webOrigins": [],
+    "notBefore": 0,
+    "bearerOnly": true,
+    "consentRequired": false,
+    "standardFlowEnabled": true, // this one
+    "implicitFlowEnabled": false, // this one
+    "directAccessGrantsEnabled": false,
+    "serviceAccountsEnabled": false,
+    "publicClient": false,
+    "frontchannelLogout": false,
+    "attributes": {
+      "realm_client": "true"
+    },
+    "authenticationFlowBindingOverrides": {},
+    "fullScopeAllowed": false,
+    "nodeReRegistrationTimeout": 0,
+    "defaultClientScopes": [],
+    "optionalClientScopes": [],
+    "access": {
+      "view": true,
+      "configure": false,
+      "manage": false
+    }
+  },
+```
+
+
+```json
+//openshift-client.json
+{
+    "clientId": "openshift",
+    "enabled": true,
+    "protocol": "openid-connect",
+    "implicitFlowEnabled": false,
+    "standardFlowEnabled": true,
+    "publicClient": false,
+    "redirectUris": [
+        "https://oauth-openshift.apps.ocp.home.arpa/oauth2callback/org-a"
+    ]
+}
+```
+
+Lets discuss `standardFlowEnabled` and `implicitFlowEnabled` 
+
+OIDC has several methods, or flows, that clients or applications can use to authenticate users and receive identity and access tokens. The method depends on the type of application or client requesting access.
+
+[OIDC Authorization Code Flow](#OIDC%20Authorization%20Code%20Flow) is explained above. For it to work, standard flow must enabled. Implicit Flow is another type of flow but it does not has refresh token and is not recommended as there is high chance that token getting leaked.
+
+
+Based on the above `json`, we are create to client configuration. 
+
+```shell
+kcadm.sh create clients --target-realm external_providers \
+ --truststore truststore.jks --trustpass $TRUSTPASS -f my_client.json
+```
+
+##### verify client 
+
+
+```shell
+kcadm.sh get clients/e5d04bc3-5710-469c-9188-4d16a7652ab5 \
+ --target-realm external_providers \
+ --truststore truststore.jks --trustpass $TRUSTPASS 
+{
+  "id" : "e5d04bc3-5710-469c-9188-4d16a7652ab5",
+  "clientId" : "openshift",
+  "surrogateAuthRequired" : false,
+  "enabled" : true,
+  "alwaysDisplayInConsole" : false,
+  "clientAuthenticatorType" : "client-secret",
+  "secret" : "DTxnzmQSpeYdOqTIXZzMu1b2WjD2aA4L",
+  "redirectUris" : [ "https://oauth-openshift.apps.ocp.home.arpa/oauth2callback/org-a" ],
+  "webOrigins" : [ "https://oauth-openshift.apps.ocp.home.arpa" ],
+  "notBefore" : 0,
+  "bearerOnly" : false,
+  "consentRequired" : false,
+  "standardFlowEnabled" : true,
+  "implicitFlowEnabled" : false,
+  "directAccessGrantsEnabled" : true,
+  "serviceAccountsEnabled" : false,
+  "publicClient" : false,
+  "frontchannelLogout" : false,
+  "protocol" : "openid-connect",
+  "attributes" : {
+    "realm_client" : "false",
+    "client.secret.creation.time" : "1798458785",
+    "backchannel.logout.session.required" : "true",
+    "backchannel.logout.revoke.offline.tokens" : "false"
+  },
+  "authenticationFlowBindingOverrides" : { },
+  "fullScopeAllowed" : true,
+  "nodeReRegistrationTimeout" : -1,
+  "protocolMappers" : [ {
+    "id" : "6234e1e2-973a-434a-bcef-8a46f5f69d8b",
+    "name" : "groups-mapping",
+    "protocol" : "openid-connect",
+    "protocolMapper" : "oidc-group-membership-mapper",
+    "consentRequired" : false,
+    "config" : {
+      "claim.name" : "groups",
+      "full.path" : "false",
+      "id.token.claim" : "true"
+    }
+  } ],
+  "defaultClientScopes" : [ "web-origins", "acr", "roles", "profile", "basic", "email" ],
+  "optionalClientScopes" : [ "address", "phone", "offline_access", "organization", "microprofile-jwt" ],
+  "access" : {
+    "view" : true,
+    "configure" : true,
+    "manage" : true
+  }
+}
+```
+
+But in the above output Direct Grant which is another flow type is enabled. This flow type is deprecated and has very high risk of tokens getting exposed. 
+
+```
+Resource Owner Password Credentials, referred to as Direct Grant in Red Hat build of Keycloak, allows exchanging user credentials for tokens. Per current Best Current Practice for OAuth 2.0 Security (RFC 9700), this flow MUST NOT be used, preferring alternative methods such as Section 2.2.5, “Device Authorization Grant” or Section 2.2.1, “Authorization code”.
+```
+
+#### How to disable this flow?
+This is just one setting, we need to update the client. Here is the procedure.
+
+```json
+// disable-directgrant.json
+{
+  "directAccessGrantsEnabled": false
+}
+```
+
+
+```shell
+kcadm.sh update clients/e5d04bc3-5710-469c-9188-4d16a7652ab5 \
+ --target-realm external_providers \
+ --truststore truststore.jks \
+ --trustpass $TRUSTPASS \
+ --f disable-directgrant.json --merge
+```
+
+### Keycloak claim configuration
+
+Now client is created, but we need to configure claims so that OpenShift can query groups
