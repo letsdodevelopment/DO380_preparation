@@ -1355,5 +1355,335 @@ kcadm.sh update clients/e5d04bc3-5710-469c-9188-4d16a7652ab5 \
 ```
 
 ### Keycloak claim configuration
+Now client is created, but we need to configure claims so that OpenShift can query groups. Lets find what does OCP says about the claims.
 
-Now client is created, but we need to configure claims so that OpenShift can query groups
+```shell
+[ocpuser1@ocpsrv ~]$ oc explain oauth.spec.identityProviders.openID.claims.groups
+GROUP:      config.openshift.io
+KIND:       OAuth
+VERSION:    v1
+
+FIELD: groups <[]string>
+
+
+DESCRIPTION:
+    groups is the list of claims value of which should be used to synchronize
+    groups from the OIDC provider to OpenShift for the user. If multiple
+    claims are specified, the first one with a non-empty value is used.
+    OpenIDClaim represents a claim retrieved from an OpenID provider's tokens
+    or userInfo responses.
+```
+
+There is only one information we can take from here, that groups is array of string. And how does group synchronizes? Below is the quote from document
+
+```
+spec.identityProviders.openID.claims.groups
+
+Specifies the list of claims to use to synchronize groups from the OpenID Connect provider to OpenShift Container Platform upon user login. The first non-empty claim is used.
+```
+
+Suppose Andreas is already logged into OpenShift. A Keycloak administrator subsequently adds him to another group. But this group membership is only updated after Andreas logs out and logs in again.
+
+##### Protocol Mapper
+This topic is bit complex and new for me. All we try to do here is, mapping attributes to values. You need to know what is available for mapping. This you can find using webconsole or cli. I will show below cli method.
+
+By default there is read-only endpoint called serverinfo where all mappers could be explored.
+Below is bit involved `jq` query.
+```shell
+kcadm.sh get serverinfo \
+ --truststore truststore.jks 
+ --trustpass $TRUSTPWD \
+ --fields 'protocolMapperTypes(openid-connect(*(*)))' \
+ | jq '.protocolMapperTypes."openid-connect"[] \
+ | select (.id=="oidc-group-membership-mapper")'
+```
+
+Below is output only for `oidc-group-membership-mapper` and this purely what is available for use, a kind of definition. Concentrate on properties
+
+```json
+{
+  "id": "oidc-group-membership-mapper",
+  "name": "Group Membership",
+  "category": "Token mapper",
+  "helpText": "Map user group membership",
+  "priority": 0,
+  "properties": [
+    {
+      "name": "claim.name",
+      "label": "tokenClaimName.label",
+      "helpText": "tokenClaimName.tooltip",
+      "type": "String",
+      "secret": false,
+      "required": true,
+      "readOnly": false
+    },
+    {
+      "name": "full.path",
+      "label": "Full group path",
+      "helpText": "Include full path to group i.e. /top/level1/level2, false will just specify the group name. Make sure to enable this setting if your realm has a group hierarchy with duplicated group names.",
+      "type": "boolean",
+      "defaultValue": "true",
+      "secret": false,
+      "required": false,
+      "readOnly": false
+    },
+    {
+      "name": "id.token.claim",
+      "label": "includeInIdToken.label",
+      "helpText": "includeInIdToken.tooltip",
+      "type": "boolean",
+      "defaultValue": "true",
+      "secret": false,
+      "required": false,
+      "readOnly": false
+    },
+    {
+      "name": "access.token.claim",
+      "label": "includeInAccessToken.label",
+      "helpText": "includeInAccessToken.tooltip",
+      "type": "boolean",
+      "defaultValue": "true",
+      "secret": false,
+      "required": false,
+      "readOnly": false
+    },
+    {
+      "name": "lightweight.claim",
+      "label": "includeInLightweight.label",
+      "helpText": "includeInLightweight.tooltip",
+      "type": "boolean",
+      "defaultValue": "false",
+      "secret": false,
+      "required": false,
+      "readOnly": false
+    },
+    {
+      "name": "userinfo.token.claim",
+      "label": "includeInUserInfo.label",
+      "helpText": "includeInUserInfo.tooltip",
+      "type": "boolean",
+      "defaultValue": "true",
+      "secret": false,
+      "required": false,
+      "readOnly": false
+    },
+    {
+      "name": "introspection.token.claim",
+      "label": "includeInIntrospection.label",
+      "helpText": "includeInIntrospection.tooltip",
+      "type": "boolean",
+      "defaultValue": "true",
+      "secret": false,
+      "required": false,
+      "readOnly": false
+    }
+  ]
+}
+
+```
+
+Based on above, below is important
+
+```json
+    {
+      "name": "full.path",
+      "label": "Full group path",
+      "helpText": "Include full path to group i.e. /top/level1/level2, false will just specify the group name. Make sure to enable this setting if your realm has a group hierarchy with duplicated group names.",
+      "type": "boolean",
+      "defaultValue": "true",
+      "secret": false,
+      "required": false,
+      "readOnly": false
+    },
+    {
+      "name": "userinfo.token.claim",
+      "label": "includeInUserInfo.label",
+      "helpText": "includeInUserInfo.tooltip",
+      "type": "boolean",
+      "defaultValue": "true",
+      "secret": false,
+      "required": false,
+      "readOnly": false
+    },
+        {
+      "name": "claim.name",
+      "label": "tokenClaimName.label",
+      "helpText": "tokenClaimName.tooltip",
+      "type": "String",
+      "secret": false,
+      "required": true,
+      "readOnly": false
+    },
+```
+
+##### Fullpath
+we do not need `full.path`, hence it will be false
+
+| Configuration     | Resulting claim              |
+| ----------------- | ---------------------------- |
+| `full.path=true`  | `"groups": ["/contractors"]` |
+| `full.path=false` | `"groups": ["contractors"]`  |
+
+| Property         | Requirement                    | Proposed value |
+| ---------------- | ------------------------------ | -------------- |
+| `claim.name`     | Group claim name               | groups         |
+| `full.path`      | Group names without hierarchy  | false          |
+| `id.token.claim` | Include membership in ID token | true           |
+
+
+> [!Important]
+> Since we have set `full.path: "false"`  it can create a name conflict. Because there is no unique way to identify groups from LDAP and Keycloak. To avoid this, always use right naming convention
+
+
+Based on above, the following json was constructed.
+
+```json
+
+"config": {
+	"claim.name" : "groups",
+	"full.path" : "false",
+	"id.token.claim" : "true"
+}
+
+```
+
+The above was constructed using the following table.
+### ProtocolMapperRepresentation
+
+| Name                              | Type              | Format |
+| --------------------------------- | ----------------- | ------ |
+| **id**<br>_optional_              | String            |        |
+| **name**<br>_optional_            | String            |        |
+| **protocol**<br>_optional_        | String            |        |
+| **protocolMapper**<br>_optional_  | String            |        |
+| **consentRequired**<br>_optional_ | Boolean           |        |
+| **consentText**<br>_optional_     | String            |        |
+| **config**<br>_optional_          | Map of [[string]] |        |
+
+```json
+{ 
+
+	"name" : "groups-mapping",
+	"protocol" : "https"
+	"protocolMapper" : "oidc-group-membership-mapper",
+
+	"config": {
+		"claim.name" : "groups",
+		"full.path" : "false",
+		"id.token.claim" : "true"
+	}
+
+}
+```
+
+|Protocol|Purpose|
+|---|---|
+|HTTPS|Secures communication between OpenShift and Keycloak|
+|OpenID Connect|Provides authentication and identity information|
+
+| Attribute        | Value                          | Status |
+| ---------------- | ------------------------------ | ------ |
+| `name`           | `groups-mapping`               | ✅      |
+| `protocol`       | `openid-connect`               | ✅      |
+| `protocolMapper` | `oidc-group-membership-mapper` | ✅      |
+| `claim.name`     | `"groups"`                     | ✅      |
+| `full.path`      | `"false"`                      | ✅      |
+| `id.token.claim` | `"true"`                       | ✅      |
+Now we need to create this mapping, again for this you need API call. Here is the most appropriate
+
+```shell
+POST /admin/realms/{realm}/clients/{client-uuid}/protocol-mappers/models
+```
+
+Lets construct this now
+
+```shell
+kcadm.sh create  \
+ clients/e5d04bc3-5710-469c-9188-4d16a7652ab5/protocol-mappers/models \
+ -f groups-mapping.json \
+ --target-realm external_providers \
+ --truststore truststore.jks \
+ --trustpass $TRUSTPWD
+
+```
+
+
+| HTTP method | Endpoint                                             | Purpose                   |
+| ----------- | ---------------------------------------------------- | ------------------------- |
+| `POST`      | `clients/{client-uuid}/protocol-mappers/models`      | Create a mapper           |
+| `PUT`       | `clients/{client-uuid}/protocol-mappers/models/{id}` | Update an existing mapper |
+
+|Component|Assessment|
+|---|---|
+|`create` → HTTP POST|✅|
+|Client UUID|✅|
+|Protocol mapper endpoint|✅|
+|JSON input file|✅|
+|Target realm|✅|
+|Truststore|✅|
+
+##### Verify
+
+```shell
+# get the clients
+kcadm.sh get  \
+ clients/e5d04bc3-5710-469c-9188-4d16a7652ab5/protocol-mappers/models \
+  --target-realm external_providers \
+ --truststore truststore.jks \
+ --trustpass $TRUSTPWD
+ 
+```
+
+
+```json
+{
+  "id": "6234e1e2-973a-434a-bcef-8a46f5f69d8b",
+  "name": "groups-mapping",
+  "protocol": "openid-connect",
+  "protocolMapper": "oidc-group-membership-mapper",
+  "consentRequired": false,
+  "config": {
+    "full.path": "false",
+    "id.token.claim": "true",
+    "claim.name": "groups",
+    "userinfo.token.claim": "true"
+  }
+}
+
+```
+
+Before configure OCP, lets check the claim returned. For that there is API call
+
+```shell
+GET /admin/realms/{realm}/clients/{client-uuid}/evaluate-scopes/generate-example-id-token
+```
+
+```shell
+# get the token
+kcadm.sh get  \
+ clients/e5d04bc3-5710-469c-9188-4d16a7652ab5/evaluate-scopes/generate-example-id-token \
+ -q "userId=4fb08588-f6e8-43d3-8329-b3e0f49d4aa1" \
+ --target-realm external_providers \
+ --truststore truststore.jks \
+ --trustpass $TRUSTPWD
+ 
+```
+
+```json
+{
+  "exp" : 1798801859,
+  "iat" : 1798801559,
+  "jti" : "fa70ee6b-5594-d4c7-52d5-cedd4eb74d90",
+  "iss" : "https://keycloak.home.arpa:8443/realms/external_providers",
+  "aud" : "openshift",
+  "sub" : "4fb08588-f6e8-43d3-8329-b3e0f49d4aa1",
+  "typ" : "ID",
+  "azp" : "openshift",
+  "sid" : "Z4I4peVcmTVejz3IsucGVGIk",
+  "acr" : "1",
+  "email_verified" : false,
+  "groups" : [ "contractors" ],
+  "preferred_username" : "andreas"
+}
+```
+
