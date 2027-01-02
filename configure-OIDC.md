@@ -1687,3 +1687,108 @@ kcadm.sh get  \
 }
 ```
 
+## Client authentication
+ 
+ To configure OCP to query Keycloak, from Keycloak we need a client secret. This you can retrieve using the following command
+
+```shell
+kcadm.sh get clients/e5d04bc3-5710-469c-9188-4d16a7652ab5 \
+ --target-realm external_providers \
+ --truststore truststore.jks --trustpass $TRUSTPASS 
+```
+
+**Side Learning: Re-generate client secret**
+While doing exercise I realized I copied code in to AI Agent, hence I decide to generate client secret. Procedure is simple as long as you know the API call for it.
+
+```shell
+kcadm.sh create clients/"$CLIENTID"/client-secret \
+ --target-realm external_providers 
+ --truststore truststore.jks 
+ --trustpass $TRUSTPASS
+```
+
+### Create a secret
+Copy the secret to OCP server and create a secret. Key should be clientSecret as mentioned in `oc explain oauth.spec.identityProviders.openID`
+
+```shell
+oc create secret generic org-a-secret \
+ --from-literal=clientSecret="$CLIENTSECRET" \
+ -n openshift-config --dry-run=client -o yaml > 01_secret.yaml
+# apply
+
+oc apply -f 01_secret.yaml
+```
+
+#### Verify
+It is good Idea to verify if the copied secret and in the secret itself are matching. You can do sha256sum of the string as shown below
+
+```shell
+# copied from Keycloak
+SECRETSTR=$(printf %s "dummySecret" | sha256sum | awk '{print $1}')
+
+# from OCP
+SECRET=$(oc get secret org-a-secret -n openshift-config -o yaml | yq '.data."org-a-secret"' | base64 -d | sha256sum | awk '{print $1}')
+
+diff -q $SECRETSTR $SECRET
+
+```
+
+#### Create ConfigMap
+We need to install CA Certificate as config map. Below is the command for it. Only remember key should be `ca-crt` and this is clearly document when you do `oc explain oauth.spec.identityProviders.openID`
+
+
+```shell
+[ocpuser1@ocpsrv oidc]$ oc create configmap labca --from-file=ca.crt=/home/ocpuser1/ocp-lab/lab-base/lab-ca/lab-ca.crt -n openshift-config --dry-run=client -o yaml > 02_configmap.yaml
+
+```
+
+##### Verify
+Optionally you can verify the CA fingerprints as shown below
+
+
+```shell
+openssl x509 -in ~/ocp-lab/lab-base/lab-ca/lab-ca.crt \
+ -SHA256 -fingerprint -noout
+
+# SHA256 Fingerprint=55:30:49:50:74:C8:AA:C4:82:54:5D:CD:71:03:59:F3:E4:24:C7:A8:6E:FC:EA:EC:02:C1:AB:E5:3A:E1:30:62
+
+oc get cm labca -n openshift-config -o yaml \
+ | yq '.data."ca.crt"' | openssl \
+ x509 -SHA256 -fingerprint -noout
+
+# SHA256 Fingerprint=55:30:49:50:74:C8:AA:C4:82:54:5D:CD:71:03:59:F3:E4:24:C7:A8:6E:FC:EA:EC:02:C1:AB:E5:3A:E1:30:62
+```
+
+#### Identity provider configuration
+Here is the complete file updated. You need to take care on the following attributes
+
+- OpenID - ensure case is right
+- issuer:  - you will get this when you do a curl as 
+```shell
+curl -s --cacert lab-ca.crt https://keycloak.home.arpa:8443/realms/external_providers/.well-known/openid-configuration | jq -r .issuer
+```
+- claims: ensure right mapping selected
+- preferredUsername: This is where conflict of username can occur. e.g. if there is sophia user in LDAP and also in Keycloak, it is not possible to avoid conflict unless you changing the mapping method. By default it is claim i.e. first one first serve, in other words, if sophia user logs in, then sophia from keycloak tries to login, it is rejected because this user is already claimed
+
+Finally replace the oauth.yaml as shown below and watch the pods
+
+```shell
+oc apply -f <filename> --dry-run=server --validate
+oc replace -f <filename>
+
+watch oc get pods -n openshift-authentication
+```
+
+
+### Authentication and authorization validation
+In my case, my lab is headless i.e. there is no browser and I also have HA proxy installed. So to test it you need to have similar URL handy, which is basically route published by oauth resource
+
+```shell
+https://oauth-openshift.apps.ocp.home.arpa/oauth/token/request
+```
+
+Open the URL in incognito mode and enter details as shown below. You will be also asked to change password as we have set temporary password
+
+![](Screenshot%20From%202027-01-01%2018-54-36.png)
+
+You will get screen copy token. Take it and paste on `cmdline` where oc is installed as shown below
