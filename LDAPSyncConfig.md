@@ -461,7 +461,6 @@ rfc2307:
   groupUIDAttribute: dn # attribute is string type
   groupNameAttributes: [cn]
   groupMembershipAttributes: [uniqueMember]
-
 ```
 
 ### usersQuery
@@ -486,14 +485,14 @@ rfc2307:
     derefAliases: never
     timeout: 30
     pageSize: 0
-	
 ```
 
-It is similar to `groupsQuery` but where to start searching for users is defined here. In my case, all users are in the same OU where my groups are.
+It is similar to `groupsQuery` but where to start searching for 
+users is defined here. In my case, all users are in the same OU where my groups are.
 
 #### userUIDAttribute - Type String
-Defines which attribute on an LDAP user entry is interpreted as the unique identifier 
-of the user. It must correspond to values that are found from 
+Defines which attribute on an LDAP user entry is interpreted as the unique 
+identifier of the user. It must correspond to values that are found from 
 the `groupMembershipAttributes` field.
 
 ```yaml
@@ -516,14 +515,16 @@ rfc2307:
     pageSize: 0
   userUIDAttribute: dn # <-- this is exactly returned when the groupMembershipAttributes queries `uniqueMember`
   userNameAttributes:
-	
 ```
 
 #### userNameAttributes - Type String Array
-Defines which attributes on an LDAP user entry are used, in order, as the OpenShift Container Platform user name of the user. The first attribute with a non-empty value 
-is used. This should match your `PreferredUsername` setting for your `LDAPPasswordIdentityProvider`. The attribute to use as the name of the user 
-in the OCP group record. `mail` or `sAMAccountName` are preferred choices in most installations.
-Below is user schema
+Defines which attributes on an LDAP user entry are used, in order, 
+as the OpenShift Container Platform user name of the user. 
+The first attribute with a non-empty value is used. 
+This should match your `PreferredUsername` setting for 
+your `LDAPPasswordIdentityProvider`. The attribute to use 
+as the name of the user in the OCP group record. `mail` or `sAMAccountName` 
+are preferred choices in most installations. Below is user schema
 
 ```ini
 # User anton schema
@@ -580,14 +581,14 @@ rfc2307:
     derefAliases: never
     timeout: 30
     pageSize: 0
-  userUIDAttribute: dn # <-- this is exactly returned when the groupMembershipAttributes queries `uniqueMember`
+  userUIDAttribute: dn # <-- this is exactly returned when 
+  # the groupMembershipAttributes queries `uniqueMember`
   userNameAttributes: [uid]
-    
 ```
 
 We are done with `LDAPSynConfig` file, the attributes `tolerateMemberNotFoundErrors` 
-and `tolerateMemberOutOfScopeErrors` are not used because default value is 
-false and it is recommended to use this flag with caution.
+and `tolerateMemberOutOfScopeErrors` are not used 
+because default value is false and it is recommended to use this flag with caution.
 
 
 ```yaml
@@ -701,7 +702,11 @@ metadata: {}
 Now run with flag `--confirm`, and you will see the required groups synced
 
 ```shell
-[ocpuser1@ocpsrv syncconfig]$ oc adm groups sync --whitelist allowlist.txt --sync-config manualrun_LDAPSyncConfig.yaml --confirm
+oc adm groups sync \
+ --whitelist allowlist.txt \
+ --sync-config manualrun_LDAPSyncConfig.yaml \
+ --confirm
+############################
 group/developers
 group/administrators
 ```
