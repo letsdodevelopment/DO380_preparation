@@ -29,14 +29,19 @@ oc adm groups sync --help
 
 >The path to a sync configuration file is required in order to describe how data is requested from the external record store and migrated to OpenShift records.
 
-This is not a exam objective. But I need to understand how to construct this yaml file.  
-Before starting how to write this file, lets start with why this file is needed. This file is required to sync LDAP Groups with OCP environment. When you run `oc adm groups sync --help`, you have following information at hand  
+This is not a exam objective. But I wish to understand how to construct this yaml file.  
+Before starting how to write this file, let's start with why this file is needed. 
+This file is required to sync LDAP Groups with OCP environment. 
 
-You need reference document for this specifically [LDAP sync configuration specification](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/secure-ldap_syncing_spec) There you will find the information which will help you to Establishing LDAP connectivity  
+You need reference document to write this `yaml` specifically this [LDAP sync configuration specification](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/secure-ldap_syncing_spec) There you will find the information which will help you to Establishing LDAP connectivity  
 
 ### LDAP Connectivity
-
-We need to focus on how to write a LDAP connectivity. This is first section
+There three main section in this document. 
+- LDAP Connectivity
+- Schema
+- Groups and Users Query
+- 
+Below is the first section
 
 ```yaml
 apiversion: v1
@@ -46,35 +51,37 @@ bindDN: uid=syncldap,ou=services,dc=aidevops,dc=com
 insecure: false
 ca: <pathToCACertFile.crt>
 bindPassword:
-	file: <pathToPWDFile.secret>
+  file: <pathToPWDFile.secret>
 
 ```
 
-All of the above settings have `string` as schema except `bindPassword` which `v1.StringSource` schema. Under this schema, following options are available
+All of the above settings have `string` as schema except `bindPassword` which `v1.StringSource` schema. Under this schema, following options are available. I have selected file as my password is in the file.
 
-```shell
-- file # using this one
-- string # not safe
-- key # need to explore further
-- env # not safe but can be thought about.
-```
-
-
+| Name      | Schema |
+| --------- | ------ |
+| `value`   | string |
+| `env`     | string |
+| `file`    | string |
+| `keyFile` | string |
 ### Schema selection
-Once the LDAP connectivity parameters are defined and established, one should choose between three pre-defined LDAP synchronization schemas.
+The next important topic is which schema to select.
+There are three pre-defined LDAP synchronization schemas.
 
 - rfc2307
 - activeDirectory
 - augmentedActiveDirectory
 
-Fundamental difference is where to look for membership information. The below table is good place to start
+Fundamental difference is where to look for membership information. The below table describes them in simple language.
 
 | Configuration              | Requires querying group entries? | Reason                                                       |
 | -------------------------- | -------------------------------- | ------------------------------------------------------------ |
 | `rfc2307`                  | Yes                              | Membership and group metadata                                |
 | `activeDirectory`          | No                               | Membership and group identifiers are available through users |
 | `augmentedActiveDirectory` | Yes*                             | But only for Group metadata                                  |
-And you also need to know how are group schema defined in LDAP. Below is an example my LAB's LDAP
+
+But you also need to know how are group and users schema defined in `LDAP`. 
+Below is an example my LAB's `LDAP`
+
 
 ```shell
 ldapsearch -LLL -H ldaps://ldap.home.arpa:1636 \
@@ -91,7 +98,8 @@ uniqueMember: uid=tina,ou=people,dc=aidevops,dc=com
 
 ```
 
-Important part is `uniqueMember` 
+
+Important part is `uniqueMember` and in mermaid diagram it is represented below.
 
 ```mermaid
 
@@ -111,10 +119,13 @@ end
 
 ```
 
-Now lets check the user schema
+Now let's check the user schema
 
 ```shell
-ldapsearch -LLL -H ldaps://ldap.home.arpa:1636 -D 'CN=Directory Manager' -w $LDAPPWD -b 'uid=anton,ou=people,dc=aidevops,dc=com'
+ldapsearch -LLL -H ldaps://ldap.home.arpa:1636 \
+ -D 'CN=Directory Manager' -w $LDAPPWD -b \
+ 'uid=anton,ou=people,dc=aidevops,dc=com'
+#################################################
 dn: uid=anton,ou=people,dc=aidevops,dc=com
 uid: anton
 cn: Anton Mater
@@ -131,7 +142,13 @@ objectClass: nsMemberOf
 memberOf: cn=developers,ou=people,dc=aidevops,dc=com
 
 #########################################################################
-ldapsearch -LLL -H ldaps://ldap.home.arpa:1636 -D 'CN=Directory Manager' -w $LDAPPWD -b 'uid=ben,ou=people,dc=aidevops,dc=com'
+
+ldapsearch -LLL -H ldaps://ldap.home.arpa:1636 \
+ -D 'CN=Directory Manager' -w $LDAPPWD \
+ -b 'uid=ben,ou=people,dc=aidevops,dc=com'
+
+#########################################################################
+
 dn: uid=ben,ou=people,dc=aidevops,dc=com
 uid: ben
 cn: Ben Zen
@@ -148,7 +165,10 @@ objectClass: nsMemberOf
 memberOf: cn=developers,ou=people,dc=aidevops,dc=com
 
 #########################################################################
-ldapsearch -LLL -H ldaps://ldap.home.arpa:1636 -D 'CN=Directory Manager' -w $LDAPPWD -b 'uid=carla,ou=people,dc=aidevops,dc=com' 
+ldapsearch -LLL -H ldaps://ldap.home.arpa:1636 \
+ -D 'CN=Directory Manager' -w $LDAPPWD \
+ -b 'uid=carla,ou=people,dc=aidevops,dc=com'
+#########################################################################
 dn: uid=carla,ou=people,dc=aidevops,dc=com
 uid: carla
 cn: Carla Church
@@ -166,7 +186,7 @@ memberOf: cn=developers,ou=people,dc=aidevops,dc=com
 
 ```
 
-In the above, important attribute is `memberOf` and below is how the `memberOf` information collected
+In the above, important attribute is `memberOf` and below is how the `memberOf` information is collected by `activeDirectory` schema
 
 ```mermaid
 
@@ -186,7 +206,7 @@ end
 
 ```
 
-In the above schema, augementedActiveDirectory will use the information as shown below
+In the below diagram, augementedActiveDirectory will use the information as shown below
 
 ```mermaid
 
@@ -207,7 +227,7 @@ So in simple words, it will query user's `memberOf` and then also look at `displ
 
 ### RFC2307
 
-For the purpose of this lab, I will show how to write `rfc2307` schema. Here is the snippet from the document
+For the purpose of this lab, I will show how to write `rfc2307` schema. Here is the snippet from the document. 
 
 | Name                             | Schema       |
 | -------------------------------- | ------------ |
@@ -221,7 +241,7 @@ For the purpose of this lab, I will show how to write `rfc2307` schema. Here is 
 | `tolerateMemberNotFoundErrors`   | boolean      |
 | `tolerateMemberOutOfScopeErrors` | boolean      |
 
-Let's start with groupsQuery. It has type v1.LDAPQuery and it has following schema defined
+Let's start with groupsQuery. It has type `v1.LDAPQuery` and it has following schema defined
 
 | Name           | Schema  |
 | -------------- | ------- |
@@ -235,21 +255,19 @@ Let's start with groupsQuery. It has type v1.LDAPQuery and it has following sche
 
 ```yaml
 rfc2307:
-	groupsQuery:
-		baseDN: "ou=people,dc=aidevops,dc=com"
-		scope: sub
-		derefAliases: never
-		timeout: 30
-		filter: "(objectClass=groupOfUniqueNames)"
-		pageSize: 0
-
+  groupsQuery:
+    baseDN: "ou=people,dc=aidevops,dc=com"
+    scope: sub
+    derefAliases: never
+    timeout: 30
+    filter: "(objectClass=groupOfUniqueNames)"
+    pageSize: 0
 ```
 
-- `baseDN`  is where to start searching and `scope` how deep you want to search, here `sub` is recursive searching.
-- `derefAliases` : defines if we should follow aliases, it is set never because 
+- `baseDN`  is where to start searching and `scope` is how deep you want to search, here `sub` is recursive searching.
+- `derefAliases` : defines if we should follow aliases, it is set never 
 
-
-##### What does dereferencing means?
+#### What does dereferencing means?
 
 Suppose we create an alias for `harry` in LDAP
 
@@ -275,6 +293,9 @@ flowchart TD
     style E fill:#fff3cd,color:#000
 ```
 
+
+##### Simple explanation
+
 | Linux                     | LDAP                   |
 | ------------------------- | ---------------------- |
 | Symbolic link             | Alias entry            |
@@ -285,9 +306,13 @@ Now imagine you search under `ou=engineering` on an LDAP server supporting alias
 You encounter Harry's alias. You have two basic choices:
 
 - **Do not dereference** — examine the alias entry itself.
-- **Dereference** — follow the alias and examine Harry's actual entry. This is by default always, so in the above case if you try to search harry in engineering OU, it won't return `memberOf` and hence may not locate the harry, if you are using `activeDirectoryExtended` schema. But in our case, DN is stored in `uniqueMember` we can set it to `never`
+- **Dereference** — follow the alias and examine Harry's actual entry. 
+	This is by default always, so in the above case if you try to 
+	search harry in engineering OU, it won't return `memberOf` and hence 
+	may not locate the harry, if you are using `activeDirectoryExtended` schema. 
+	But in our case, DN is stored in `uniqueMember` we can set it to `never`
 
-Following is the additional learning's esp `sub`  and `base`
+Following is the additional learning's esp. `sub`  and `base`
 
 | `ldapsearch -a` | Follow aliases when locating the base DN? | Follow aliases while searching underneath it? |
 | --------------- | ----------------------------------------- | --------------------------------------------- |
@@ -296,10 +321,10 @@ Following is the additional learning's esp `sub`  and `base`
 | `search`        | No                                        | Yes                                           |
 | `always`        | Yes                                       | Yes                                           |
 Other settings
-- `timeout`: 30 i.e. 30 seconds query can try, otherwise it will timeout and fail. Default is 0, which means it will not return error and will be in loop
+- `timeout`: 30 i.e. 30 seconds query can try, otherwise it will timeout and fail. Default is 0, which means it will not return error and will go in loop
 - `pageSize`:  is the total number of results you can get per page. For lab it is set to `0`
 
-##### PageSize
+#### PageSize
 
 ##### What is paging?
 Imagine you execute an LDAP search that matches **2,300 users**.
@@ -326,7 +351,19 @@ The client requests results in batches of up to 500 entries.
 All 2,300 entries can still be retrieved.
 
 **How does LDAP remember where to continue?**
-LDAP uses something called a **paging cookie**. LDAPOpenShiftLDAPOpenShiftRequest first 500 entries500 entries + cookieRequest next page using cookie500 entries + cookieContinue using cookieFinal entries + empty cookie
+LDAP uses something called a **paging cookie**. 
+
+```mermaid
+sequenceDiagram
+    participant O as OpenShift
+    participant L as LDAP
+    O->>L: Request first 500 entries
+    L-->>O: 500 entries + cookie
+    O->>L: Request next page using cookie
+    L-->>O: 500 entries + cookie
+    O->>L: Continue using cookie
+    L-->>O: Final entries + empty cookie
+```
 
 The empty cookie indicates that there are no further pages.
 
@@ -341,15 +378,20 @@ The empty cookie indicates that there are no further pages.
 |`timeout`|How long to wait for a request|
 
 ```shell
-ldapsearch -LLL -H ldaps://ldap.home.arpa:1636 -D 'CN=Directory Manager' -w $LDAPPWD -b 'dc=aidevops,dc=com' -E pr=2
+ldapsearch -LLL -H ldaps://ldap.home.arpa:1636 \
+ -D 'CN=Directory Manager' \
+ -w $LDAPPWD -b 'dc=aidevops,dc=com' \
+ -E pr=2
 ```
 
-#### groupUIDAttribute  string
-Defines which attribute on an LDAP group entry is interpreted as the unique identifier of the group. The default value is `ldapGroupUID`.
+#### groupUIDAttribute  Type string
+Defines which attribute on an LDAP group entry is interpreted as the 
+**unique identifier** of the group. The default value is `ldapGroupUID`.
 
 ```shell
 ldapsearch -LLL -H ldaps://ldap.home.arpa:1636 \
- -D 'CN=Directory Manager' -w $LDAPPWD -b \ 'cn=developers,ou=people,dc=aidevops,dc=com'
+ -D 'CN=Directory Manager' -w $LDAPPWD -b \
+ 'cn=developers,ou=people,dc=aidevops,dc=com'
 ###################################################### 
 dn: cn=developers,ou=people,dc=aidevops,dc=com
 cn: developers
@@ -361,7 +403,9 @@ uniqueMember: uid=carla,ou=people,dc=aidevops,dc=com
 uniqueMember: uid=tina,ou=people,dc=aidevops,dc=com
 ```
 
-In the above `dn` uniquely identifies the group developer because in case tomorrow we create `developers` group inside `engineering ou` , `cn` cannot uniquely identify this group.
+In the above `dn` uniquely identifies the group because 
+in case tomorrow we create `developers` group inside
+`engineering ou` , `cn` cannot uniquely identify this group.
 
 ```
 dn: cn=developers,ou=engineering,dc=aidevops,dc=com
@@ -370,106 +414,116 @@ cn: developers
 
 ```yaml
 rfc2307:
-	groupsQuery:
-		baseDN: "ou=people,dc=aidevops,dc=com"
-		scope: sub
-		derefAliases: never
-		timeout: 30
-		filter: "(objectClass=groupOfUniqueNames)"
-		pageSize: 0
-	groupUIDAttribute: dn # attribute is string type
+  groupsQuery:
+    baseDN: "ou=people,dc=aidevops,dc=com"
+    scope: sub
+    derefAliases: never
+    timeout: 30
+    filter: "(objectClass=groupOfUniqueNames)"
+    pageSize: 0
+  groupUIDAttribute: dn # attribute is string type
 ```
 
-#### groupNameAttributes  string array
-Defines which attributes on an LDAP group entry are interpreted as the name of the group to use for an OpenShift Container Platform group.
-
-Referring our group schema above, we have only one option which is `cn` but this data is array of string.
+#### groupNameAttributes  - Type string array
+Defines which attributes on an LDAP group entry are interpreted
+as the **name of the group** to use for an OpenShift Container Platform group.
+Referring our group schema above, we have only one option 
+which is `cn` but this data is array of string.
 
 ```yaml
 rfc2307:
-	groupsQuery:
-		baseDN: "ou=people,dc=aidevops,dc=com"
-		scope: sub
-		derefAliases: never
-		timeout: 30
-		filter: "(objectClass=groupOfUniqueNames)"
-		pageSize: 0
-	groupUIDAttribute: dn # attribute is string type
-	groupNameAttributes: [ cn ]
+  groupsQuery:
+    baseDN: "ou=people,dc=aidevops,dc=com"
+    scope: sub
+    derefAliases: never
+    timeout: 30
+    filter: "(objectClass=groupOfUniqueNames)"
+    pageSize: 0
+  groupUIDAttribute: dn # attribute is string type
+  groupNameAttributes: [cn]
 ```
 
 #### groupMembershipAttributes - string array
-Defines which attributes on an LDAP group entry are interpreted as the members of the group. The values contained in those attributes must be queryable by your `userUIDAttribute` field. In our case, it is `uniqueMember` 
+Defines which attributes on an LDAP group entry are interpreted
+as the **members** of the group. The values contained in those 
+attributes must be queryable by your `userUIDAttribute` field. 
+In our case, it is `uniqueMember` 
 
 ```yaml
 rfc2307:
-	groupsQuery:
-		baseDN: "ou=people,dc=aidevops,dc=com"
-		scope: sub
-		derefAliases: never
-		timeout: 30
-		filter: "(objectClass=groupOfUniqueNames)"
-		pageSize: 0
-	groupUIDAttribute: dn # attribute is string type
-	groupNameAttributes: [ cn ]
-	groupMembershipAttributes: [ uniqueMember ]
+  groupsQuery:
+    baseDN: "ou=people,dc=aidevops,dc=com"
+    scope: sub
+    derefAliases: never
+    timeout: 30
+    filter: "(objectClass=groupOfUniqueNames)"
+    pageSize: 0
+  groupUIDAttribute: dn # attribute is string type
+  groupNameAttributes: [cn]
+  groupMembershipAttributes: [uniqueMember]
+
 ```
 
 ### usersQuery
-Holds the template for an LDAP query that returns user entries.
+Now, the next section, which is more or less similar to `groupsQuery`
+This section holds the template for an LDAP query that returns user entries.
 
 ```yaml
 rfc2307:
-	groupsQuery:
-		baseDN: "ou=people,dc=aidevops,dc=com"
-		scope: sub
-		derefAliases: never
-		timeout: 30
-		filter: "(objectClass=groupOfUniqueNames)"
-		pageSize: 0
-	groupUIDAttribute: dn # attribute is string type
-	groupNameAttributes: [ cn ]
-	groupMembershipAttributes: ["uniqueMember"]
-	usersQuery:
-		baseDN: "ou=people,dc=aidevops,dc=com"
-		scope: sub
-		derefAliases: never
-		timeout: 30
-		pageSize: 0
+  groupsQuery:
+    baseDN: "ou=people,dc=aidevops,dc=com"
+    scope: sub
+    derefAliases: never
+    timeout: 30
+    filter: "(objectClass=groupOfUniqueNames)"
+    pageSize: 0
+  groupUIDAttribute: dn # attribute is string type
+  groupNameAttributes: [ cn ]
+  groupMembershipAttributes: ["uniqueMember"]
+  usersQuery:
+    baseDN: "ou=people,dc=aidevops,dc=com"
+    scope: sub
+    derefAliases: never
+    timeout: 30
+    pageSize: 0
 	
 ```
 
-It is similar to `groupsQuery` but where to start searching for users is important. In my case, all users are in same OU where my groups are.
+It is similar to `groupsQuery` but where to start searching for users is defined here. In my case, all users are in the same OU where my groups are.
 
-#### userUIDAttribute - string
-Defines which attribute on an LDAP user entry is interpreted as the unique identifier of the user. It must correspond to values that are found from the `groupMembershipAttributes` field.
+#### userUIDAttribute - Type String
+Defines which attribute on an LDAP user entry is interpreted as the unique identifier 
+of the user. It must correspond to values that are found from 
+the `groupMembershipAttributes` field.
 
 ```yaml
 rfc2307:
-	groupsQuery:
-		baseDN: "ou=people,dc=aidevops,dc=com"
-		scope: sub
-		derefAliases: never
-		timeout: 30
-		filter: "(objectClass=groupOfUniqueNames)"
-		pageSize: 0
-	groupUIDAttribute: dn # attribute is string type
-	groupNameAttributes: [ cn ]
-	groupMembershipAttributes: ["uniqueMember"]
-	usersQuery:
-		baseDN: "ou=people,dc=aidevops,dc=com"
-		scope: sub
-		derefAliases: never
-		timeout: 30
-		pageSize: 0
-	userUIDAttribute: dn # <-- this is exactly returned when the groupMembershipAttributes queries `uniqueMember`
-	userNameAttributes:
-	
+  groupsQuery:
+    baseDN: "ou=people,dc=aidevops,dc=com"
+    scope: sub
+    derefAliases: never
+    timeout: 30
+    filter: "(objectClass=groupOfUniqueNames)"
+    pageSize: 0
+  groupUIDAttribute: dn # attribute is string type
+  groupNameAttributes: [ cn ]
+  groupMembershipAttributes: ["uniqueMember"]
+  usersQuery:
+    baseDN: "ou=people,dc=aidevops,dc=com"
+    scope: sub
+    derefAliases: never
+    timeout: 30
+    pageSize: 0
+  userUIDAttribute: dn # <-- this is exactly returned when the groupMembershipAttributes queries `uniqueMember`
+  userNameAttributes:
 	
 ```
 
-#### userNameAttributes - string array
-Defines which attributes on an LDAP user entry are used, in order, as the OpenShift Container Platform user name of the user. The first attribute with a non-empty value is used. This should match your `PreferredUsername` setting for your `LDAPPasswordIdentityProvider`. The attribute to use as the name of the user in the OpenShift Container Platform group record. `mail` or `sAMAccountName` are preferred choices in most installations.
+#### userNameAttributes - Type String Array
+Defines which attributes on an LDAP user entry are used, in order, as the OpenShift Container Platform user name of the user. The first attribute with a non-empty value 
+is used. This should match your `PreferredUsername` setting for your `LDAPPasswordIdentityProvider`. The attribute to use as the name of the user 
+in the OCP group record. `mail` or `sAMAccountName` are preferred choices in most installations.
+Below is user schema
 
 ```ini
 # User anton schema
@@ -510,63 +564,64 @@ DESCRIPTION:
 
 ```yaml
 rfc2307:
-	groupsQuery:
-		baseDN: "ou=people,dc=aidevops,dc=com"
-		scope: sub
-		derefAliases: never
-		timeout: 30
-		filter: "(objectClass=groupOfUniqueNames)"
-		pageSize: 0
-	groupUIDAttribute: dn # attribute is string type
-	groupNameAttributes: [ cn ]
-	groupMembershipAttributes: [ uniqueMember ]
-	usersQuery:
-		baseDN: "ou=people,dc=aidevops,dc=com"
-		scope: sub
-		derefAliases: never
-		timeout: 30
-		pageSize: 0
-	userUIDAttribute: dn # <-- this is exactly returned when the groupMembershipAttributes queries `uniqueMember`
-	userNameAttributes: [uid]
-		
+  groupsQuery:
+    baseDN: "ou=people,dc=aidevops,dc=com"
+    scope: sub
+    derefAliases: never
+    timeout: 30
+    filter: "(objectClass=groupOfUniqueNames)"
+    pageSize: 0
+  groupUIDAttribute: dn # attribute is string type
+  groupNameAttributes: [ cn ]
+  groupMembershipAttributes: [ uniqueMember ]
+  usersQuery:
+    baseDN: "ou=people,dc=aidevops,dc=com"
+    scope: sub
+    derefAliases: never
+    timeout: 30
+    pageSize: 0
+  userUIDAttribute: dn # <-- this is exactly returned when the groupMembershipAttributes queries `uniqueMember`
+  userNameAttributes: [uid]
+    
 ```
 
-We are done with `LDAPSynConfig` file, the attributes `tolerateMemberNotFoundErrors` and `tolerateMemberOutOfScopeErrors` are not used because default value is false and it is recommended to use this flag with caution.
+We are done with `LDAPSynConfig` file, the attributes `tolerateMemberNotFoundErrors` 
+and `tolerateMemberOutOfScopeErrors` are not used because default value is 
+false and it is recommended to use this flag with caution.
 
 
 ```yaml
-apiVersion: v1                             
-kind: LDAPSyncConfig                       
-url: ldaps://ldap.home.arpa:1636           
+apiVersion: v1
+kind: LDAPSyncConfig
+url: ldaps://ldap.home.arpa:1636
 bindDN: uid=syncldap,ou=services,dc=aidevops,dc=com
-bindPassword:                              
+bindPassword:
   file: /home/ocpuser1/ocp-lab/lab-base/ldap-infra/secrets/bindpwd.cred
-insecure: false                            
+insecure: false
 ca: /home/ocpuser1/ocp-lab/lab-base/lab-ca/ca-lab.crt
-                                           
-rfc2307:                                   
-  groupsQuery:                             
-    baseDN: ou=people,dc=aidevops,dc=com   
-    scope: sub                             
-    derefAliases: never                    
-    timeout: 30                          
-    pageSize: 0
-	filter: "(objectClass=groupOfUniqueNames)"                            
-  groupUIDAttribute: dn                    
-  groupNameAttributes: [cn]                
-  groupMembershipAttributes: [uniqueMember]
-  usersQuery:                              
-    baseDN: ou=people,dc=aidevops,dc=com   
-    scope: sub                             
-    derefAliases: never                    
-    timeout: 5                             
-    pageSize: 0                            
-  userUIDAttribute: dn                     
-  userNameAttributes: [uid]
 
+rfc2307:
+  groupsQuery:
+    baseDN: ou=people,dc=aidevops,dc=com
+    scope: sub
+    derefAliases: never
+    timeout: 30
+    pageSize: 0
+    filter: "(objectClass=groupOfUniqueNames)"
+  groupUIDAttribute: dn
+  groupNameAttributes: [cn]
+  groupMembershipAttributes: [uniqueMember]
+  usersQuery:
+    baseDN: ou=people,dc=aidevops,dc=com
+    scope: sub
+    derefAliases: never
+    timeout: 5
+    pageSize: 0
+  userUIDAttribute: dn
+  userNameAttributes: [uid]
 ```
 
-This file you can use to check if all looks okay. But before that lets build allow list
+This is the file which you can use to check if all looks right before creating cronjob. 
 
 ## Whitelist
 
@@ -576,7 +631,6 @@ We are currently authorizes synchronization of exactly two LDAP groups:
 - `administrators`
 
 Any additional groups created in LDAP must remain excluded until explicitly approved.
-
 We can define which groups to be synced using `--whitelist=/path/to/allowlist.txt`
 The file `allowlist.txt` contains `dn` entries of the groups we need to sync
 
@@ -644,10 +698,11 @@ metadata: {}
 ```
 
 
-Now run, and you will see the groups synced
+Now run with flag `--confirm`, and you will see the required groups synced
 
 ```shell
 [ocpuser1@ocpsrv syncconfig]$ oc adm groups sync --whitelist allowlist.txt --sync-config manualrun_LDAPSyncConfig.yaml --confirm
 group/developers
 group/administrators
 ```
+
